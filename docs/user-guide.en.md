@@ -28,6 +28,7 @@ Follow the instructions at [rustup.rs](https://rustup.rs). The app needs Rust 1.
 
 There is no installer yet; the app is a single executable file. Choose one way:
 
+- Download it from the [latest release](https://github.com/jeremygachet/rust-ocria-windows-linux/releases/latest). Under **Assets**, take `ocria-nano-desktop-v<version>-windows-x86_64.exe` on Windows or `ocria-nano-desktop-v<version>-linux-x86_64` on Ubuntu. No sign-in is needed. On Ubuntu, make the file executable: `chmod +x ocria-nano-desktop-v<version>-linux-x86_64`. Next to each file is a `.sha256` file that holds its checksum: on Ubuntu, `sha256sum -c ocria-nano-desktop-v<version>-linux-x86_64.sha256` checks it from the folder of the download; on Windows, `Get-FileHash` in PowerShell prints the value to compare. The files are not code-signed, so Windows may warn you the first time you run the executable.
 - Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
 - Build it from a clone of the repository: `cargo install --path .`. Ubuntu needs a few system libraries for this; the [technical guide](technical.en.md) lists them.
 

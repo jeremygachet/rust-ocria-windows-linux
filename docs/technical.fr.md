@@ -284,7 +284,19 @@ Le binaire release est publié comme artefact `ocria-nano-desktop-<os>`, et le t
 
 ## Comment publier une version ?
 
-Il n'existe pas encore d'automatisation de publication. Les binaires sont les artefacts d'une exécution de la CI sur le commit à livrer. Le projet ne fournit pas d'installateur (MSI ou `.deb`) pour le moment.
+`.github/workflows/release.yml` compile les binaires et les publie dans une version GitHub (GitHub Release). Pour faire une version :
+
+1. Fixez `version` dans `Cargo.toml` (et laissez `Cargo.lock` suivre) et validez-la sur le commit à livrer.
+2. Poussez un tag nommé `v` suivi de cette version exacte, par exemple `git tag v0.1.0 && git push origin v0.1.0`. Le workflow démarre sur les tags qui correspondent à `v*.*.*`, et sur rien d'autre.
+
+Le workflow lance un job sur `windows-latest` et un sur `ubuntu-latest` ; le premier qui échoue arrête l'autre (`fail-fast: true`). Chaque job installe la chaîne d'outils Rust stable, restaure le cache Cargo, installe sous Linux les bibliothèques Ubuntu citées plus haut, puis :
+
+1. vérifie que le tag est égal à `v` suivi du premier `version` de `Cargo.toml` ; sinon, le job échoue avant la compilation, avec le message `Tag <tag> != Cargo version v<version>` ;
+2. lance `cargo build --release --locked`, si bien que la compilation utilise les versions de `Cargo.lock` ;
+3. copie le binaire sous le nom `ocria-nano-desktop-<tag>-windows-x86_64.exe` ou `ocria-nano-desktop-<tag>-linux-x86_64` et écrit à côté la somme de contrôle, avec `sha256sum`, dans le fichier du même nom suivi de `.sha256` ;
+4. publie les deux fichiers dans la version GitHub du tag avec `softprops/action-gh-release` (v3), qui crée la version si elle n'existe pas et génère ses notes à partir des commits (`generate_release_notes: true`).
+
+Le workflow demande un accès en écriture au contenu du dépôt (`permissions: contents: write`), dont la création d'une version a besoin. Les README et les guides d'utilisation renvoient les utilisateurs vers la page des versions (Releases). Les binaires ne sont pas signés, et le projet ne fournit pas d'installateur (MSI ou `.deb`) pour le moment.
 
 ## Comment contribuer ?
 

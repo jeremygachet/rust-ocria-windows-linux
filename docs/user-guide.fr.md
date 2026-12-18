@@ -26,8 +26,9 @@ Suivez les instructions de [rustup.rs](https://rustup.rs). L'application demande
 
 ### Installer l'application
 
-Il n'existe pas encore d'installateur : l'application est un unique fichier exécutable. Deux possibilités :
+Il n'existe pas encore d'installateur : l'application est un unique fichier exécutable. Trois possibilités :
 
+- Téléchargez-la depuis la [dernière version](https://github.com/jeremygachet/rust-ocria-windows-linux/releases/latest). Sous **Assets**, prenez `ocria-nano-desktop-v<version>-windows-x86_64.exe` sous Windows ou `ocria-nano-desktop-v<version>-linux-x86_64` sous Ubuntu. Aucune connexion n'est nécessaire. Sous Ubuntu, rendez le fichier exécutable : `chmod +x ocria-nano-desktop-v<version>-linux-x86_64`. À côté de chaque fichier se trouve un fichier `.sha256` qui contient sa somme de contrôle : sous Ubuntu, `sha256sum -c ocria-nano-desktop-v<version>-linux-x86_64.sha256` la vérifie depuis le dossier du téléchargement ; sous Windows, `Get-FileHash` dans PowerShell affiche la valeur à comparer. Les fichiers ne sont pas signés, si bien que Windows peut vous avertir à la première exécution.
 - Téléchargez l'artefact `ocria-nano-desktop-ubuntu-latest` ou `ocria-nano-desktop-windows-latest` d'une exécution réussie du [workflow CI](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub demande de se connecter pour télécharger un artefact, ne le garde que pour une durée limitée, et l'archive ne conserve pas le droit d'exécution : sous Ubuntu, lancez `chmod +x ocria-nano-desktop` après la décompression.
 - Compilez-la depuis un clone du dépôt : `cargo install --path .`. Sous Ubuntu, il faut pour cela quelques bibliothèques système, que le [guide technique](technical.fr.md) liste.
 

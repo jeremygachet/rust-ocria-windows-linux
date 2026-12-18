@@ -284,7 +284,19 @@ The release binary is uploaded as the artifact `ocria-nano-desktop-<os>`, and th
 
 ## How do I make a release?
 
-There is no release automation yet. Binaries are the artifacts of a CI run on the commit you want to ship. The project provides no installer (MSI or `.deb`) for now.
+`.github/workflows/release.yml` builds the binaries and publishes them to a GitHub Release. To make a release:
+
+1. Set `version` in `Cargo.toml` (and let `Cargo.lock` follow) and commit it on the commit you want to ship.
+2. Push a tag named `v` plus that exact version, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow starts on tags that match `v*.*.*`, and on nothing else.
+
+The workflow runs one job on `windows-latest` and one on `ubuntu-latest`; the first to fail stops the other (`fail-fast: true`). Each job installs the Rust stable toolchain, restores the Cargo cache, installs the Ubuntu libraries listed above on Linux, then:
+
+1. checks that the tag equals `v` plus the first `version` of `Cargo.toml`; if not, the job fails before building, with the message `Tag <tag> != Cargo version v<version>`;
+2. runs `cargo build --release --locked`, so the build uses the versions of `Cargo.lock`;
+3. copies the binary to `ocria-nano-desktop-<tag>-windows-x86_64.exe` or `ocria-nano-desktop-<tag>-linux-x86_64` and writes the checksum next to it, with `sha256sum`, as the file of the same name plus `.sha256`;
+4. publishes both files to the GitHub Release of the tag with `softprops/action-gh-release` (v3), which creates the release if it does not exist and generates its notes from the commits (`generate_release_notes: true`).
+
+The workflow asks for write access to the repository contents (`permissions: contents: write`), which creating a release needs. The READMEs and the user guides send users to the Releases page. The binaries are not code-signed, and the project provides no installer (MSI or `.deb`) for now.
 
 ## How do I contribute?
 
