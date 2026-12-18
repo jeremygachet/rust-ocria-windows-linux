@@ -1,0 +1,253 @@
+[English](technical.en.md) | Français
+
+# Guide technique d'OCRia-nano Desktop
+
+OCRia-nano Desktop est une application de bureau gratuite et locale qui convertit des PDF en Markdown, texte ou JSON avec OCRia-nano de LlamaIndex, sous Windows et Ubuntu. Elle est écrite en Rust avec [egui](https://github.com/emilk/egui) et appelle l'outil en ligne de commande `lit` de LiteParse pour chaque conversion. Ce guide s'adresse aux contributeurs : il décrit l'architecture, l'intégration de `lit`, la file d'attente, la compilation et les tests. Pour utiliser l'application, lisez le [guide d'utilisation](user-guide.fr.md).
+
+## Comment l'application est-elle organisée ?
+
+Un seul paquet Cargo contient une bibliothèque et un binaire mince <!-- verify -->.
+
+| Élément | Nom |
+|---|---|
+| Paquet | `ocria-nano-desktop` |
+| Bibliothèque | `ocria_nano_desktop` |
+| Binaire | `ocria-nano-desktop` (`src/main.rs`, uniquement l'amorçage d'eframe) |
+
+Toute la logique vit dans la bibliothèque, ce qui permet aux tests de l'atteindre sans fenêtre. Les données circulent ainsi :
+
+```
+                       +---------------------------+
+   dépôt / choix PDF ->|  ui (egui)                |
+                       |  show(ctx, model)         |
+                       |  dessine, renvoie UiAction|
+                       +-------------+-------------+
+                                     | UiAction
+                                     v
+                       +---------------------------+        +---------------------+
+                       |  OcriaApp (eframe::App)   | -----> |  engine::setup      |
+                       |  effets de bord, réglages |        |  détecte lit, modèle|
+                       +------+-------------+------+        +---------------------+
+                              | submit      ^ JobEvent
+                              v             | (canal mpsc)
+                       +-------------+------+------+
+                       |  Queue : FIFO + threads   |
+                       |  de travail (un par job)  |
+                       +-------------+-------------+
+                                     | Converter::convert
+                                     v
+                       +---------------------------+
+                       |  LitConverter             |
+                       |  lance `lit parse ...`    |
+                       |  en groupe de processus   |
+                       +---------------------------+
+```
+
+Trois jointures rendent les éléments testables :
+
+- `Converter` est un trait à une seule méthode, `convert(&ConversionRequest, &CancelToken) -> Result<(), ConversionError>`. La file ne connaît que ce trait. Les tests utilisent un convertisseur factice ; la production utilise `LitConverter` <!-- verify -->.
+- `build_args(&ConversionRequest) -> Vec<OsString>` est une fonction pure. `LitConverter` se limite à lancer le processus et à l'attendre <!-- verify -->.
+- `AppState` contient tout ce que l'écran affiche et ne change que par des fonctions pures. `show` dessine à partir de cet état et renvoie des valeurs `UiAction` ; elle n'a aucun effet de bord. `OcriaApp` exécute les effets de bord <!-- verify -->.
+
+## Où se trouve chaque module ?
+
+| Chemin | Rôle |
+|---|---|
+| `src/main.rs` | Amorçage d'eframe : journal, taille de la fenêtre, `run_native` |
+| `src/lib.rs` | Déclaration des modules, version du crate |
+| `src/format.rs` | `OutputFormat` : valeur en ligne de commande et extension de fichier |
+| `src/settings.rs` | `Settings`, valeurs par défaut, bornage, lecture et écriture TOML |
+| `src/intake.rs` | Filtrage, dédoublonnage et limite des chemins déposés |
+| `src/output_path.rs` | Chemin de sortie sans collision |
+| `src/engine/mod.rs` | Trait `Converter`, `ConversionRequest`, `ConversionError`, `CancelToken` |
+| `src/engine/process.rs` | Exécution de processus annulable, fin de la sortie d'erreur |
+| `src/engine/lit.rs` | `LitConverter` et `build_args` |
+| `src/engine/setup.rs` | Détection de `lit`, état du modèle, téléchargement du modèle |
+| `src/queue.rs` | File FIFO avec un ensemble borné de jobs en cours |
+| `src/app_state.rs` | État indépendant de l'interface et ses réducteurs |
+| `src/i18n.rs` | `Lang`, `Msg`, traductions, détection de la langue du système |
+| `src/tour.rs` | Machine à états de la visite guidée et chronologie simulée |
+| `src/ui/` | `mod.rs`, `drop_zone.rs`, `job_list.rs`, `engine_banner.rs`, `settings_panel.rs`, `menu.rs`, `help.rs`, `tour_overlay.rs` |
+| `src/bin/fake_lit.rs` | Faux `lit` réservé aux tests, compilé avec la fonctionnalité `fake-lit` |
+| `tests/` | Tests d'intégration et `tests/support/mod.rs` |
+
+<!-- verify -->
+
+## Comment l'application appelle-t-elle `lit` ?
+
+L'application ne construit jamais de commande shell. `build_args` renvoie une liste de valeurs `OsString` transmises telles quelles au processus : les chemins contenant des espaces, des accents ou des parenthèses parviennent donc à `lit` octet pour octet <!-- verify -->. Les arguments sont toujours :
+
+```
+lit parse <entrée> --format <markdown|text|json> -o <sortie>
+    --ocr-backend ocria-nano --ocr-language <langue>
+    [--target-pages <pages>] [--password <mot de passe>] -q
+```
+
+<!-- verify -->
+
+| Option | Signification |
+|---|---|
+| `--format` | `markdown`, `text` ou `json`, issu de `OutputFormat::cli_value` |
+| `-o <fichier>` | Un seul fichier de sortie. `lit` l'écrit une fois, à la fin. |
+| `--ocr-backend ocria-nano` | Toujours transmis ; les conversions fonctionnent donc hors ligne une fois le modèle installé |
+| `--ocr-language` | Réglage `ocr_language`, `eng` par défaut |
+| `--target-pages` | Transmis seulement si le réglage n'est pas vide |
+| `--password` | Transmis seulement si un mot de passe est défini |
+| `-q` | Mode silencieux |
+
+<!-- verify -->
+
+L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que le fichier de sortie demandé. Ces options ont été vérifiées dans le code source de LiteParse 2.26.0 (`src/main.rs` et `src/models.rs` du crate `liteparse`).
+
+### Comment l'application reconnaît-elle LiteParse et le modèle ?
+
+- **Trouver `lit`.** `resolve_lit` prend le chemin configuré s'il désigne un fichier, sinon cherche `lit` dans le `PATH` avec le crate `which` <!-- verify -->.
+- **Distinguer LiteParse du `lit` de LLVM.** `probe_lit` exécute `lit --help` et exige « OSS document parsing tool » dans la sortie standard. Elle exécute ensuite `lit --version` et en extrait la version (`lit 2.26.0` donne `2.26.0`) <!-- verify -->.
+- **État du modèle.** `model_status` exécute `lit models list`. Le modèle est prêt quand une ligne commence par `ocria-nano@` et ne contient pas `(incomplete`. Une ligne avec `(incomplete` donne `Incomplete` ; tout autre cas, ou toute erreur, donne `Missing` <!-- verify -->.
+- **Installer le modèle.** `pull_model` exécute `lit models pull ocria-nano`, transmet chaque ligne de la sortie d'erreur à l'interface et, en cas d'échec, renvoie la fin de cette sortie comme message d'erreur. Le téléchargement passe par `huggingface.co`, `github.com` et `api.nuget.org` ; c'est le seul chemin de code qui touche au réseau <!-- verify -->.
+- **Pas de modèle, pas de conversion.** `AppState::can_convert` n'est vrai que si l'état du moteur est `Ready`, et `add_files` n'accepte rien sinon <!-- verify -->.
+
+### Comment les processus sont-ils lancés et arrêtés ?
+
+`run_cancellable`, dans `src/engine/process.rs`, lance chaque processus enfant, `lit parse` comme `lit models pull`, par le crate `command-group` : un groupe de processus sous Linux, un objet Job sous Windows. Tuer l'enfant tue donc toute son arborescence, ce qui compte parce que les lanceurs npm et pip de `lit` peuvent démarrer un second processus <!-- verify -->.
+
+Le lanceur redirige l'entrée standard vers le vide, lit la sortie standard et la sortie d'erreur sur deux threads, garde les 20 dernières lignes d'erreur dans un tampon circulaire et interroge `try_wait` toutes les 50 ms. Quand le `CancelToken` est activé, il tue le groupe et attend sa fin. `LitConverter::convert` interprète ensuite le résultat <!-- verify --> :
+
+| Résultat | Conséquence |
+|---|---|
+| Annulé | Supprime le fichier de sortie s'il existe, `Cancelled` |
+| Le processus n'a pas démarré | `Spawn` |
+| Code de sortie non nul | Supprime le fichier de sortie, `Failed { code, stderr_tail }` |
+| Code 0 mais pas de fichier de sortie | `MissingOutput` |
+
+La fermeture de la fenêtre et l'annulation nettoient de façon garantie ; si l'application elle-même plante, le nettoyage se fait au mieux.
+
+## Comment fonctionne la file d'attente ?
+
+`Queue`, dans `src/queue.rs`, entoure l'état suivant d'un seul `Mutex` associé à une `Condvar` <!-- verify --> :
+
+- `waiting` : une `VecDeque` de jobs dans l'ordre de soumission.
+- `running` : une table qui associe l'identifiant du job à son `CancelToken`.
+- `reserved` : l'ensemble des chemins de sortie réservés par les jobs en cours.
+- `parallelism` et un drapeau `closed`.
+
+Une méthode privée `pump()` s'exécute après chaque soumission, chaque fin de job et chaque `set_parallelism`. Tant que moins de jobs tournent que `parallelism`, elle retire la tête de `waiting`. Pour chaque job, elle vérifie que la destination est toujours un dossier ; sinon elle envoie `Failed { DestinationMissing }` et passe au suivant. Sinon, elle choisit le chemin de sortie avec `next_free_path`, en considérant un chemin comme pris s'il existe sur le disque ou figure dans `reserved`, le réserve, envoie `Started` et lance un thread qui appelle le convertisseur. Quand le thread rend la main, il libère la réservation, retire le job de `running`, envoie `Succeeded`, `Failed` ou `Cancelled`, appelle la fermeture `notify` et relance `pump()` <!-- verify -->.
+
+Conséquences :
+
+- Les jobs démarrent strictement dans l'ordre FIFO, et jamais plus de `parallelism` à la fois.
+- La réservation du nom au démarrage du job fait que deux jobs parallèles pour `a/report.pdf` et `b/report.pdf` obtiennent `report.md` et `report (1).md`.
+- Un job en échec n'arrête pas les autres.
+- `set_parallelism` est le seul réglage que la file lit en continu. Tout le reste est copié dans le `JobSpec` à l'ajout du fichier.
+- `shutdown` abandonne les jobs en attente, annule ceux qui tournent et ne rend la main qu'une fois leurs threads terminés.
+
+Chaque événement est suivi d'un appel à `notify()`. L'interface fournit une fermeture qui appelle `ctx.request_repaint()` ; la fenêtre se met ainsi à jour sans action de l'utilisateur. L'interface vide le canal d'événements à chaque image et applique chaque événement à `AppState`.
+
+## Comment la langue de l'interface est-elle gérée ?
+
+Tous les textes visibles par l'utilisateur se trouvent dans `src/i18n.rs` <!-- verify -->. `Lang` a deux variantes, `En` et `Fr`. `Msg` est une énumération de clés de message. `t(lang, msg)` résout un texte par un seul `match` exhaustif qui renvoie ensemble le texte anglais et le texte français :
+
+```rust
+let (en, fr) = match msg { /* chaque variante de Msg */ };
+match lang { Lang::En => en, Lang::Fr => fr }
+```
+
+Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les messages qui portent des valeurs passent par de petites fonctions comme `up_to_files` et `ignored_summary`. La langue initiale vient de la langue du système, lue par le crate `sys-locale` : une valeur égale à `fr`, ou commençant par `fr-` ou `fr_`, sans tenir compte de la casse, donne le français ; tout le reste donne l'anglais <!-- verify -->. La fenêtre des réglages change la langue à chaud. Les erreurs issues de `lit` s'affichent telles quelles, en anglais, sous un titre traduit.
+
+## Comment les réglages sont-ils stockés ?
+
+`Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, résolu par `directories::ProjectDirs::from("", "", "ocria-nano-desktop")` <!-- verify -->. Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier <!-- verify -->.
+
+## Comment fonctionne la visite guidée ?
+
+`src/tour.rs` est pur. `Tour` parcourt quatre valeurs `TourStep` (zone de dépôt, format, destination, menu) avec `Next`, `Back` et `Skip`. `simulated_states(elapsed)` renvoie l'état des trois lignes d'exemple au sein d'un cycle de 5000 ms. La surcouche de `src/ui/tour_overlay.rs` ne fait que dessiner ; elle n'a besoin d'aucun processus, fichier ou réseau <!-- verify -->.
+
+## Comment compiler l'application ?
+
+Il faut une chaîne d'outils Rust stable compatible avec l'édition 2024 ; `Cargo.toml` fixe la version minimale dans `rust-version` <!-- verify -->.
+
+**Ubuntu 22.04 et suivantes.** Installez les bibliothèques système utilisées par egui et par les boîtes de dialogue de fichiers :
+
+```
+sudo apt-get update
+sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+```
+
+<!-- verify -->
+
+**Windows 10 et 11.** Installez Rust avec rustup et acceptez les outils de compilation C++ de Microsoft qu'il propose.
+
+Ensuite, sur les deux systèmes :
+
+```
+cargo build --release
+```
+
+Le binaire est `target/release/ocria-nano-desktop`, ou `ocria-nano-desktop.exe` sous Windows. Sous Windows, les versions release utilisent le sous-système graphique, si bien qu'aucune console ne s'ouvre <!-- verify -->. `cargo install --path .` l'installe dans le dossier `bin` de Cargo. Définissez `RUST_LOG=debug` pour voir les journaux, car l'application démarre `env_logger` <!-- verify -->.
+
+Pour exécuter l'application complète, il faut aussi `lit` et le modèle ; voir le [guide d'utilisation](user-guide.fr.md).
+
+## Comment lancer les tests ?
+
+Le dépôt définit un alias Cargo dans `.cargo/config.toml` : `cargo t` exécute `cargo test --all-features` <!-- verify -->. L'alias active la fonctionnalité `fake-lit`, qui compile un exécutable de test jouant le rôle de `lit`.
+
+| Couche | Ce qu'elle couvre |
+|---|---|
+| Tests unitaires | Format, réglages, intake, chemins de sortie, `build_args`, réducteurs d'`AppState`, i18n, visite |
+| Tests de la file | Un `Converter` factice prouve l'ordre FIFO, le plafond de parallélisme, l'isolation des échecs, la réservation des noms, l'annulation et les changements de parallélisme à chaud |
+| Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou dort ; les tests vérifient les chemins Unicode, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement et l'annulation en moins de 2 secondes |
+| Tests de la mise en place | Détection de `lit`, faux `lit` de LLVM, états du modèle et téléchargement |
+| Tests d'interface | `egui_kittest` affiche `show` à partir d'un `UiModel` et contrôle les widgets, le bandeau, le menu, les réglages, l'aide et la visite |
+| `lit` réel | Un test marqué `#[ignore]` convertit un PDF d'exemple avec un vrai `lit` et le modèle s'ils sont installés ; sinon il s'ignore lui-même |
+
+<!-- verify -->
+
+`fake-lit` est compilé depuis `src/bin/fake_lit.rs` et n'est jamais distribué. `tests/support/mod.rs` le copie dans un dossier temporaire avec un fichier `fake_lit.conf` qui choisit son comportement <!-- verify -->. Pour lancer le test de conversion réelle sur une machine qui a `lit` et le modèle : `cargo test -- --ignored` <!-- verify -->.
+
+Les tests de la file dépendent du temps. Après une modification de `src/queue.rs`, lancez-les plusieurs fois de suite :
+
+```
+for i in 1 2 3 4 5; do cargo t queue || break; done
+```
+
+## Que fait la CI ?
+
+`.github/workflows/ci.yml` s'exécute à chaque push et à chaque pull request, sur `ubuntu-latest` et `windows-latest` <!-- verify -->. Chaque job installe la chaîne d'outils Rust stable avec rustfmt et clippy, restaure le cache Cargo, installe sous Linux les bibliothèques Ubuntu citées plus haut, puis lance :
+
+1. `cargo fmt --check`
+2. `cargo clippy --all-targets --all-features -- -D warnings`
+3. `cargo test --all-features`
+4. `cargo build --release`
+
+Le binaire release est publié comme artefact `ocria-nano-desktop-<os>`.
+
+## Comment publier une version ?
+
+Il n'existe pas encore d'automatisation de publication <!-- verify -->. Les binaires sont les artefacts d'une exécution de la CI sur le commit à livrer. Le projet ne fournit pas d'installateur (MSI ou `.deb`) pour le moment.
+
+## Comment contribuer ?
+
+- Écrivez les tests d'abord : voyez le test échouer pour la bonne raison, puis faites-le passer avec le plus petit changement possible.
+- Avant chaque commit, lancez `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` et `cargo test --all-features`. Les trois doivent passer sans avertissement.
+- N'utilisez pas `unwrap()` ni `expect()` en dehors des tests et de l'amorçage de `main.rs`, et n'écrivez pas de code `unsafe` ; la bibliothèque déclare `#![forbid(unsafe_code)]` <!-- verify -->.
+- Écrivez le code, les commentaires et les messages de commit en anglais. Tout texte visible par l'utilisateur passe par `i18n`, avec une version anglaise et une version française.
+- N'ignorez pas un test et ne l'affaiblissez pas pour faire passer une compilation.
+- Mettez à jour ensemble la documentation anglaise et la documentation française quand le comportement change.
+
+## Questions fréquentes
+
+### Pourquoi appeler la commande `lit` plutôt que lier LiteParse ?
+
+Appeler la ligne de commande allège la compilation, permet de suivre les mises à jour de LiteParse et autorise des tests avec un faux moteur. Lier le crate `liteparse` donnerait un seul binaire, mais au prix d'une compilation native lourde (PDFium, ONNX Runtime, Tesseract) et d'une API non vérifiée. Le trait `Converter` isole ce choix : un remplacement ultérieur ne touche ni la file ni l'interface. Exécuter soi-même les modèles ONNX a été écarté, car cela dupliquerait LiteParse.
+
+### Comment les tests s'exécutent-ils sans LiteParse ni le modèle ?
+
+La fonctionnalité `fake-lit` compile un petit exécutable qui répond à `--help`, `--version`, `models list`, `models pull` et `parse` comme le ferait `lit`, piloté par un fichier `fake_lit.conf`. Les tests le copient dans un dossier temporaire et pointent `LitConverter` ou les fonctions de mise en place vers cette copie. Seul le test facultatif sur le vrai `lit` a besoin du vrai outil.
+
+### Comment ajouter ou modifier un texte de l'interface ?
+
+Ajoutez une variante à `Msg` dans `src/i18n.rs` et renseignez les deux éléments du tuple dans `t`. Le compilateur refuse le changement tant que les deux langues ne sont pas présentes. Ajoutez un test si le texte passe par une fonction qui insère des valeurs.
+
+### Pourquoi les processus enfants sont-ils lancés en groupe ?
+
+Un script lanceur de `lit` peut démarrer un autre processus. Tuer uniquement le lanceur laisserait l'analyseur réel tourner après la fermeture de l'application. Un groupe de processus sous Linux et un objet Job sous Windows font atteindre toute l'arborescence <!-- verify -->.
