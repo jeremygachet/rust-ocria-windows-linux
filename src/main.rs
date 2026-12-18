@@ -1,5 +1,6 @@
 //! Thin eframe bootstrap: opens the window and hands it to [`OcriaApp`].
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
 
 use eframe::egui::ViewportBuilder;
 use ocria_nano_desktop::i18n::{Lang, Msg, t};

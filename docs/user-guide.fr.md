@@ -9,7 +9,7 @@ OCRia-nano Desktop est une application de bureau gratuite et locale qui converti
 | Prérequis | Détails |
 |---|---|
 | Système d'exploitation | Windows 10 ou 11 (x86_64), ou Ubuntu 22.04 et suivantes (x86_64). macOS n'est pas testé. |
-| Chaîne d'outils Rust | Pour installer LiteParse avec `cargo`, et pour compiler l'application depuis les sources. |
+| Chaîne d'outils Rust | Rust 1.95 ou plus récent. Pour installer LiteParse avec `cargo`, et pour compiler l'application depuis les sources. |
 | LiteParse | Fournit la commande `lit`, qui réalise la conversion. |
 | Modèle OCRia-nano | Environ 90 Mo, téléchargés une fois avec `lit models pull ocria-nano`. |
 | Matériel | Un processeur suffit. OCRia-nano est un petit modèle de 8 à 32 millions de paramètres. |
@@ -18,7 +18,7 @@ OCRia-nano Desktop est une application de bureau gratuite et locale qui converti
 
 ### Installer Rust
 
-Suivez les instructions de [rustup.rs](https://rustup.rs). Sous Windows, rustup commence par vous demander d'installer les outils de compilation C++ de Microsoft ; acceptez.
+Suivez les instructions de [rustup.rs](https://rustup.rs). L'application demande Rust 1.95 ou plus récent ; la chaîne d'outils stable actuelle, que rustup installe, est assez récente. Sous Windows, rustup commence par vous demander d'installer les outils de compilation C++ de Microsoft ; acceptez.
 
 ### Installer LiteParse
 
@@ -87,7 +87,7 @@ Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrée
 3. **Ajoutez des PDF.** Glissez-les sur la fenêtre (sous Ubuntu, voir la remarque sous les étapes), ou cliquez sur la zone de dépôt (« Déposez vos PDF ici ou cliquez pour les choisir ») et sélectionnez des fichiers dans la boîte de dialogue (sélection multiple). La zone se met en surbrillance quand des fichiers survolent la fenêtre. La ligne sous la zone de dépôt indique combien de fichiers peuvent entrer, par exemple « jusqu'à 10 fichiers à la fois ».
 4. **Suivez la liste.** La conversion démarre aussitôt ; il n'y a pas de bouton de démarrage.
 
-Sous Ubuntu, la fenêtre s'ouvre via X11 (XWayland dans la session Wayland par défaut), car le dépôt de fichiers depuis le gestionnaire de fichiers ne fonctionne pas dans une fenêtre Wayland native. Vous n'avez rien à faire. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez alors sur la zone de dépôt.
+Sous Ubuntu, la fenêtre s'ouvre via X11 (XWayland dans la session Wayland par défaut), car le dépôt de fichiers depuis le gestionnaire de fichiers ne fonctionne pas dans une fenêtre Wayland native. Vous n'avez rien à faire. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez alors sur la zone de dépôt. Les sélecteurs de fichiers (PDF, dossier de destination, exécutable LiteParse) sont ceux du système : sous Ubuntu, ils passent par xdg-desktop-portal, avec `zenity` en secours quand aucun portail n'est disponible.
 
 Chaque fichier occupe une ligne :
 
@@ -210,6 +210,14 @@ Non. OCRia-nano Desktop se limite à écrire les fichiers ; ouvrez-les avec le 
 ### Puis-je ne convertir que certaines pages d'un PDF ?
 
 Oui. Saisissez des plages dans **Pages à convertir** dans les réglages, par exemple `1-5,10`. Le réglage s'applique aux fichiers ajoutés ensuite. Laissez-le vide pour convertir toutes les pages.
+
+### OCRia-nano Desktop convertit-il entièrement les PDF très longs ?
+
+Oui. L'application demande à `lit` de lire jusqu'à 100 000 pages, alors que `lit` seul s'arrête après 1 000 pages : un PDF de 1 200 pages est converti en entier.
+
+### OCRia-nano Desktop extrait-il les images d'un PDF ?
+
+Non. LiteParse peut repérer l'emplacement d'une figure par un lien de substitution comme `![](img_p1_1.png)`, qui pointe vers un fichier image qu'il n'écrit que sur demande. L'application ne demande jamais d'images : pour le Markdown, elle transmet donc `--image-mode off` et le fichier ne contient aucun lien d'image. Les sorties texte et JSON n'en contiennent jamais.
 
 ### Quelles langues OCRia-nano Desktop sait-il lire ?
 

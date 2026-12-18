@@ -53,10 +53,11 @@ Trois points de découplage rendent l'application testable :
 
 | Chemin | Rôle |
 |---|---|
-| `src/main.rs` | Amorçage d'eframe : journal, taille de la fenêtre, préférence pour X11 sous Linux, `run_native` |
+| `src/main.rs` | Amorçage d'eframe : journal, taille de la fenêtre, préférence pour X11 sous Linux, `run_native` ; déclare `#![forbid(unsafe_code)]` |
 | `src/lib.rs` | Déclaration des modules, `#![forbid(unsafe_code)]`, version du crate |
 | `src/format.rs` | `OutputFormat` : valeur en ligne de commande et extension de fichier |
 | `src/settings.rs` | `Settings`, valeurs par défaut, bornage, lecture et écriture TOML |
+| `src/signals.rs` | Drapeau `TerminationRequest` et `watch` : SIGTERM, SIGINT et SIGHUP (Unix) |
 | `src/intake.rs` | Admission des fichiers : filtrage, dédoublonnage et limite appliqués aux chemins déposés |
 | `src/output_path.rs` | Chemin de sortie sans collision |
 | `src/engine/mod.rs` | Trait `Converter`, `ConversionRequest`, `ConversionError`, `CancelToken` |
@@ -77,8 +78,8 @@ L'application ne construit jamais de commande shell. `build_args` renvoie une li
 
 ```
 lit parse <entrée> --format <markdown|text|json> -o <sortie>
-    --ocr-backend ocria-nano --ocr-language <langue>
-    [--target-pages <pages>] [--password=<mot de passe>] -q
+    --ocr-backend ocria-nano --ocr-language <langue> --max-pages 100000
+    [--image-mode off] [--target-pages <pages>] [--password=<mot de passe>] -q
 ```
 
 | Option | Signification |
@@ -87,11 +88,13 @@ lit parse <entrée> --format <markdown|text|json> -o <sortie>
 | `-o <fichier>` | Un seul fichier de sortie. `lit` l'écrit une fois, à la fin. |
 | `--ocr-backend ocria-nano` | Toujours transmis ; les conversions fonctionnent donc hors ligne une fois le modèle installé |
 | `--ocr-language` | Réglage `ocr_language`, `eng` par défaut. LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano, qui choisit lui-même l'écriture de chaque ligne. |
+| `--max-pages 100000` | Toujours transmis. `lit parse` s'arrête par défaut après 1000 pages, sans signaler les pages abandonnées : un PDF plus long finirait donc Terminé avec 1000 pages. 100000 dépasse de très loin n'importe quel document réel. |
+| `--image-mode off` | Transmis seulement pour le Markdown. Par défaut, `lit` écrit des liens de substitution comme `![](img_p1_1.png)` vers des fichiers image qu'il ne crée qu'avec `--extract-images` : ce seraient des liens cassés. Les sorties texte et JSON ne contiennent pas de tels liens et ne reçoivent pas cette option. |
 | `--target-pages` | Transmis seulement si le réglage n'est pas vide |
 | `--password=<valeur>` | Transmis seulement si un mot de passe est défini, en un seul argument `--password=<valeur>` : l'analyseur d'options de `lit` lit une valeur séparée qui commence par `-` comme une option inconnue |
 | `-q` | Mode silencieux |
 
-L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que le fichier de sortie demandé. Ces options ont été vérifiées dans le code source de LiteParse 2.26.0 (`src/main.rs` et `src/models.rs` du crate `liteparse`).
+L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que le fichier de sortie demandé, et l'application n'extrait aucune image. Ces options, ainsi que les valeurs `off`, `placeholder` et `embed` de `--image-mode`, ont été vérifiées dans le code source de LiteParse 2.26.0 (`src/main.rs`, `src/models.rs` et `src/markdown_layout/classify.rs` du crate `liteparse`).
 
 ### Comment l'application reconnaît-elle LiteParse et le modèle ?
 
@@ -114,7 +117,19 @@ Cet exécuteur ferme l'entrée standard (redirigée vers le périphérique nul),
 | Code de sortie non nul | Supprime le fichier de sortie, `Failed { code, stderr_tail }` |
 | Code 0 mais pas de fichier de sortie | `MissingOutput` |
 
-La fermeture de la fenêtre et l'annulation nettoient de façon garantie ; si l'application elle-même plante, le nettoyage se fait au mieux.
+La fermeture de la fenêtre et l'annulation nettoient de façon garantie, de même que les signaux de fin sous Unix, décrits ci-dessous. Si l'application elle-même plante, le nettoyage se fait au mieux sous Linux, tandis que Windows termine quand même les enfants.
+
+### Que se passe-t-il quand l'application reçoit SIGTERM, SIGINT ou SIGHUP ?
+
+Seule une fermeture normale de la fenêtre exécute `OcriaApp::on_exit`, qui appelle `queue.shutdown()` et tue les groupes de processus. Un signal laissé à son action par défaut arrêterait l'application sur-le-champ et laisserait un `lit` en cours derrière lui ; sous Unix, l'application transforme donc ces trois signaux en fermeture normale :
+
+1. `OcriaApp::new` appelle `signals::watch`. Cette fonction enregistre SIGTERM, SIGINT et SIGHUP avec le crate `signal-hook`, dont l'API est sûre (ce crate reste exempt d'`unsafe`).
+2. Un thread d'arrière-plan, lancé par `watch`, se réveille à chaque signal. Il active le drapeau partagé `TerminationRequest` et appelle `ctx.request_repaint()`, car une fenêtre au repos ne dessine aucune image qui pourrait remarquer le drapeau.
+3. `OcriaApp::update` lit le drapeau à chaque image et envoie `ViewportCommand::Close`. eframe ferme alors la fenêtre et appelle `on_exit`, exactement comme pour le bouton de fermeture.
+
+`signal-hook` est une dépendance `cfg(unix)`. Un signal qu'on ne peut pas intercepter, comme SIGKILL, laisse encore un `lit` en cours derrière lui sous Linux ; celui-ci se termine de lui-même à la fin de sa conversion.
+
+Sous Windows, une application graphique ne reçoit pas de tels signaux. À la place, `spawn_group` crée chaque objet Job avec `kill_on_drop(true)`, ce qui active `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` : quand le processus de l'application se termine, de quelque façon que ce soit (un plantage, ou le Gestionnaire des tâches qui le tue), Windows ferme le descripteur du Job et termine tous les processus du Job.
 
 ## Comment fonctionne la file d'attente ?
 
@@ -158,14 +173,16 @@ Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les mes
 
 ## Comment compiler l'application ?
 
-Il faut une chaîne d'outils Rust stable compatible avec l'édition 2024 ; `Cargo.toml` fixe la version minimale dans `rust-version`.
+Il faut Rust 1.95 ou plus récent (la chaîne d'outils stable, édition 2024) ; `Cargo.toml` fixe ce minimum dans `rust-version`.
 
-**Ubuntu 22.04 et suivantes.** Installez les bibliothèques système utilisées par egui et par les boîtes de dialogue de fichiers :
+**Ubuntu 22.04 et suivantes.** Installez les bibliothèques système que la CI installe pour la prise en charge du clavier et de X11 par egui :
 
 ```
 sudo apt-get update
-sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
+
+Aucun paquet GTK n'est nécessaire : voir « Pourquoi la compilation sous Ubuntu n'exige-t-elle aucun paquet GTK ? » plus bas.
 
 **Windows 10 et 11.** Installez Rust avec rustup et acceptez les outils de compilation C++ de Microsoft qu'il propose.
 
@@ -187,12 +204,13 @@ Le dépôt définit un alias Cargo dans `.cargo/config.toml` : `cargo t` exécu
 |---|---|
 | Tests unitaires | Format, réglages, admission des fichiers, chemins de sortie, `build_args`, réducteurs d'`AppState`, i18n, visite guidée |
 | Tests de la file | Un `Converter` factice prouve l'ordre FIFO, le plafond de parallélisme, l'isolation des échecs, la réservation des noms, l'annulation et les changements de parallélisme à chaud |
-| Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou attend ; les tests vérifient les chemins Unicode, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement et l'annulation en moins de 2 secondes |
+| Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou attend ; les tests vérifient les chemins Unicode, les arguments reçus par `lit`, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement et l'annulation en moins de 2 secondes |
 | Tests de la mise en place | Détection de `lit`, imitation du `lit` de LLVM, états du modèle et téléchargement |
 | Tests d'interface | `egui_kittest` affiche `show` à partir d'un `UiModel` et contrôle les widgets, le bandeau, le menu, les réglages, l'aide et la visite ; `ui_app.rs` pilote aussi `OcriaApp` de bout en bout avec `fake-lit` |
+| Test des signaux | `tests/termination_signal.rs` envoie SIGTERM, SIGINT et SIGHUP à son propre processus et vérifie que le drapeau est activé et que l'interface est réveillée (Unix uniquement) ; un test d'image dans `src/ui/app.rs` vérifie que le drapeau envoie `ViewportCommand::Close` |
 | `lit` réel | Un test marqué `#[ignore]` convertit un PDF d'exemple avec un vrai `lit` et le modèle s'ils sont installés ; sinon il s'ignore lui-même |
 
-`fake-lit` est compilé depuis `src/bin/fake_lit.rs` et n'est jamais distribué. `tests/support/mod.rs` le copie dans un dossier temporaire sous le nom `lit`, à côté d'un fichier `fake_lit.conf` qui choisit son comportement. Pour lancer le test de conversion réelle sur une machine où `lit` et le modèle sont installés : `cargo t -- --ignored`.
+`fake-lit` est compilé depuis `src/bin/fake_lit.rs` et n'est jamais distribué. `tests/support/mod.rs` le copie dans un dossier temporaire sous le nom `lit`, à côté d'un fichier `fake_lit.conf` qui choisit son comportement. Pour lancer le test de conversion réelle sur une machine où `lit` et le modèle sont installés : `cargo test -- --ignored`.
 
 Les tests de la file dépendent du temps. Après une modification de `src/queue.rs`, lancez-les plusieurs fois de suite (shell Unix) :
 
@@ -209,7 +227,7 @@ for i in 1 2 3 4 5; do cargo t queue || break; done
 3. `cargo test --all-features`
 4. `cargo build --release`
 
-Le binaire release est publié comme artefact `ocria-nano-desktop-<os>`.
+Le binaire release est publié comme artefact `ocria-nano-desktop-<os>`, et le téléversement échoue si le fichier est absent (`if-no-files-found: error`). Le workflow ne demande qu'un accès en lecture au dépôt (`permissions: contents: read`).
 
 ## Comment publier une version ?
 
@@ -219,7 +237,7 @@ Il n'existe pas encore d'automatisation de publication. Les binaires sont les ar
 
 - Écrivez les tests d'abord : voyez le test échouer pour la bonne raison, puis faites-le passer avec le plus petit changement possible.
 - Avant chaque commit, lancez `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` et `cargo test --all-features`. Les trois doivent passer sans avertissement.
-- N'utilisez pas `unwrap()` ni `expect()` en dehors des tests et de l'amorçage de `main.rs`, et n'écrivez pas de code `unsafe` ; la bibliothèque déclare `#![forbid(unsafe_code)]`.
+- N'utilisez pas `unwrap()` ni `expect()` en dehors des tests et de l'amorçage de `main.rs`, et n'écrivez pas de code `unsafe` ; la bibliothèque et le binaire déclarent tous deux `#![forbid(unsafe_code)]`.
 - Écrivez le code, les commentaires et les messages de commit en anglais. Tout texte visible par l'utilisateur passe par `i18n`, avec une version anglaise et une version française.
 - N'ignorez pas un test et ne l'affaiblissez pas pour faire passer une compilation.
 - Mettez à jour ensemble la documentation anglaise et la documentation française quand le comportement change.
@@ -245,3 +263,7 @@ winit 0.30 ne signale les fichiers déposés que sur son moteur X11 ; son moteu
 ### Pourquoi les processus enfants sont-ils lancés en groupe ?
 
 Un script lanceur de `lit` peut démarrer un autre processus. Tuer uniquement le lanceur laisserait l'analyseur réel tourner après la fermeture de l'application. Un groupe de processus sous Linux et un objet Job sous Windows font atteindre toute l'arborescence.
+
+### Pourquoi la compilation sous Ubuntu n'exige-t-elle aucun paquet GTK ?
+
+Les boîtes de dialogue de fichiers viennent de `rfd` 0.18 avec son moteur par défaut, `xdg-portal`. À l'exécution, il demande les sélecteurs à `xdg-desktop-portal` par D-Bus (il charge lui-même `libdbus`) et se rabat sur `zenity` si le portail n'est pas disponible. Seul le moteur optionnel `gtk3` lierait GTK, et `Cargo.lock` ne contient aucun crate `gtk`. Le binaire release ne lie que la bibliothèque C ; les bibliothèques de fenêtrage, d'OpenGL et de polices sont chargées à l'exécution. C'est pourquoi la liste de la CI ne contient pas `libgtk-3-dev`.

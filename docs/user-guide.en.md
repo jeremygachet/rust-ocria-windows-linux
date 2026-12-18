@@ -9,7 +9,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 | Requirement | Details |
 |---|---|
 | Operating system | Windows 10 or 11 (x86_64), or Ubuntu 22.04 or later (x86_64). macOS is not tested. |
-| Rust toolchain | Needed to install LiteParse with `cargo`, and to build the app from source. |
+| Rust toolchain | Rust 1.95 or later. Needed to install LiteParse with `cargo`, and to build the app from source. |
 | LiteParse | Provides the `lit` command that does the conversion. |
 | OCRia-nano model | About 90 MB, downloaded once with `lit models pull ocria-nano`. |
 | Hardware | A CPU is enough. OCRia-nano is a small model of 8 to 32 million parameters. |
@@ -18,7 +18,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 
 ### Install Rust
 
-Follow the instructions at [rustup.rs](https://rustup.rs). On Windows, rustup asks you to install the Microsoft C++ build tools first; accept.
+Follow the instructions at [rustup.rs](https://rustup.rs). The app needs Rust 1.95 or later; the current stable toolchain that rustup installs is recent enough. On Windows, rustup asks you to install the Microsoft C++ build tools first; accept.
 
 ### Install LiteParse
 
@@ -87,7 +87,7 @@ The menu button (☰) at the top right of the window has three entries: **Settin
 3. **Add PDFs.** Drag them onto the window (on Ubuntu, see the note below the steps), or click the drop zone, which reads "Drop PDFs here or click to browse", and pick files in the dialog (multi-select). The zone highlights while files hover over the window. The line under the drop zone shows how many files fit, for example "up to 10 files at once".
 4. **Watch the list.** Conversion starts immediately; there is no start button.
 
-On Ubuntu, the window opens through X11 (XWayland on the default Wayland session) because dropping files from the file manager does not work in a native Wayland window. This needs no action from you. If your session has no X server (the `DISPLAY` variable is empty), the window is native Wayland and ignores dropped files: click the drop zone instead.
+On Ubuntu, the window opens through X11 (XWayland on the default Wayland session) because dropping files from the file manager does not work in a native Wayland window. This needs no action from you. If your session has no X server (the `DISPLAY` variable is empty), the window is native Wayland and ignores dropped files: click the drop zone instead. The file pickers (PDFs, destination folder, LiteParse executable) are the system's: on Ubuntu they go through xdg-desktop-portal, with `zenity` as a fallback when no portal is available.
 
 Each file gets one row:
 
@@ -210,6 +210,14 @@ No. OCRia-nano Desktop only writes the files; open them with the program you pre
 ### Can I convert only some pages of a PDF?
 
 Yes. Enter ranges in **Pages to convert** in the settings, for example `1-5,10`. The setting applies to files added afterwards. Leave it empty to convert every page.
+
+### Does OCRia-nano Desktop convert very long PDFs completely?
+
+Yes. The app tells `lit` to read up to 100,000 pages, because `lit` alone stops after 1,000, so a 1,200-page PDF is converted in full.
+
+### Does OCRia-nano Desktop extract the images of a PDF?
+
+No. LiteParse can mark where a figure sits with a placeholder link such as `![](img_p1_1.png)`, which points to an image file that it writes only on request. The app never asks for images, so for Markdown it passes `--image-mode off` and the file holds no image links. Text and JSON output never contain such links.
 
 ### Which languages can OCRia-nano Desktop read?
 

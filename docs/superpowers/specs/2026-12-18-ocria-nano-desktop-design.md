@@ -55,7 +55,7 @@ results go, get the files. Everything stays on the user's machine.
 
 ## 3. Constraints
 
-- Language: Rust (stable, edition 2024). Code and comments in English.
+- Language: Rust (stable, 1.95 or later, edition 2024). Code and comments in English.
 - GUI: **egui / eframe** (decided by the user). Native file dialogs via `rfd`.
 - Conversion engine: the external `lit` CLI (decided, approach A).
 - Process: TDD (red → green → refactor), DRY, KISS, `cargo fmt`,
@@ -68,10 +68,17 @@ results go, get the files. Everything stays on the user's machine.
     tells it apart from LLVM's unrelated `lit` test runner on Ubuntu.
   - `lit parse <file> --format <markdown|text|json> -o <file>`: `-o` is one
     output **file**; `lit` writes it once, at the end, with `std::fs::write`.
-    Markdown images are emitted as placeholder links only; no extra files are
-    written unless `--extract-images` is passed (the app never passes it).
+    By default Markdown holds image placeholder links (`![](img_pN_K.png)`)
+    only; no image file is written unless `--extract-images` is passed (the app
+    never passes it), so `--image-mode off` (values `off`, `placeholder`,
+    `embed`) removes the links from the Markdown output. Text and JSON output
+    have no such links.
+  - `lit parse` stops after `--max-pages` pages, 1000 by default, without any
+    error: a 1,200-page PDF would end as Done with 1,000 pages.
   - Flags used by the app: `--ocr-backend ocria-nano`, `--ocr-language <code>`,
-    `--target-pages "<ranges>"`, `--password <pwd>`, `-q`.
+    `--max-pages 100000`, `--image-mode off` (Markdown output only),
+    `--target-pages "<ranges>"`, `--password=<pwd>` (one argument: a separate
+    value that starts with `-` is read as an option), `-q`.
   - `lit models pull ocria-nano` downloads the model from `huggingface.co` and
     ONNX Runtime from `github.com`/`api.nuget.org`; progress and a licence
     notice go to stderr. `lit models list` prints
@@ -224,7 +231,9 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
    the job Failed with the stderr tail (last 20 lines). Other jobs continue.
    A partially written output file of a failed job is deleted.
 7. **Exit.** Closing the window kills running `lit` processes and deletes
-   their partial outputs. Waiting jobs are dropped.
+   their partial outputs. Waiting jobs are dropped. On Unix, SIGTERM, SIGINT
+   and SIGHUP close the window the same way (a flag set by a `signal-hook`
+   thread and polled by the UI; see `src/signals.rs`).
 8. **Privacy.** Conversions never touch the network: the app makes no
    network calls and always passes `--ocr-backend ocria-nano`, which works
    offline once the model is installed. Conversions are blocked until
@@ -233,8 +242,10 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
 9. **Process tree.** Every child (`lit parse`, `lit models pull`) is spawned
    so that killing it kills its whole process tree (a pip/npm launcher may
    start a second process): a process group on Linux, a Job Object on
-   Windows (e.g. the `command-group` crate). Normal close and cancellation
-   are guaranteed; a crash of the app itself is best effort.
+   Windows (e.g. the `command-group` crate). Normal close, cancellation and
+   the Unix termination signals above are guaranteed. A crash of the app
+   itself is best effort on Linux; on Windows the Job Object is created with
+   kill-on-close, so the children end with the app however it ended.
 
 ## 8. Architecture
 
@@ -252,6 +263,7 @@ src/
     mod.rs         Converter trait, ConversionRequest, ConversionError
     lit.rs         LitConverter: builds args, spawns `lit`, maps errors
     setup.rs       detect `lit`, check/pull the model
+  signals.rs       SIGTERM/SIGINT/SIGHUP (Unix) → flag polled by the UI
   queue.rs         FIFO job queue + bounded worker pool, emits JobEvents
   app_state.rs     UI-independent state: jobs, notices, reducers for events
   i18n.rs          Lang, Msg, translations (EN/FR), locale detection
@@ -310,9 +322,12 @@ folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
 - **UI:** `egui_kittest` smoke test that the main screen renders the drop
   zone, dropdown, destination and menu button, and that the menu opens the
   settings panel, the help window and the tour.
-- **CI (GitHub Actions):** matrix `ubuntu-latest` + `windows-latest`:
-  `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-  `cargo test`; release builds uploaded as artifacts.
+- **CI (GitHub Actions):** matrix `ubuntu-latest` + `windows-latest`, with a
+  read-only token (`permissions: contents: read`): `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features -- -D warnings`,
+  `cargo test --all-features`; release builds uploaded as artifacts (the
+  upload fails if the binary is missing). No GTK package is installed: `rfd`
+  uses the `xdg-desktop-portal` backend, with `zenity` as a runtime fallback.
 
 ## 9b. Documentation deliverables
 
@@ -356,3 +371,7 @@ SEO/GEO rules for every page:
 - All job settings are snapshotted at add time; parallelism is read live.
 - Recommended install path for `lit` is `cargo install liteparse`.
 - No per-file retry or per-file password in this version.
+- Long documents: the app always passes `--max-pages 100000`, because the
+  default of `lit` (1000) would silently truncate a longer PDF.
+- Markdown output: the app passes `--image-mode off`, because the placeholder
+  image links would point to files that are never written.

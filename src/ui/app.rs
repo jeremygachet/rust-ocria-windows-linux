@@ -19,6 +19,7 @@ use crate::engine::setup::{LitStatus, ModelStatus, PullError, detect_engine, pul
 use crate::engine::{CancelToken, ConversionError, ConversionRequest, Converter};
 use crate::queue::{JobEvent, Queue};
 use crate::settings::Settings;
+use crate::signals::{self, TerminationRequest};
 use crate::tour::{Tour, TourEvent, TourOutcome};
 
 /// How long the notice about refused files stays on screen.
@@ -113,17 +114,26 @@ pub struct OcriaApp {
     dialog_open: bool,
     /// When the notice about refused files goes away; `None` while there is no such notice.
     notice_expires: Option<Instant>,
+    /// Set by SIGTERM, SIGINT and SIGHUP; never set when nothing listens for them.
+    termination: TerminationRequest,
 }
 
 impl OcriaApp {
-    /// Loads the settings from the OS config directory and starts the engine check.
+    /// Loads the settings from the OS config directory, starts the engine check and makes the
+    /// termination signals close the window.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let settings_path = Settings::default_path();
         let settings = settings_path
             .as_deref()
             .map(Settings::load_from)
             .unwrap_or_default();
-        Self::with_settings(cc.egui_ctx.clone(), settings, settings_path)
+        let mut app = Self::with_settings(cc.egui_ctx.clone(), settings, settings_path);
+        let ctx = cc.egui_ctx.clone();
+        match signals::watch(move || ctx.request_repaint()) {
+            Ok(request) => app.termination = request,
+            Err(error) => log::warn!("cannot listen for the termination signals: {error}"),
+        }
+        app
     }
 
     /// Like [`new`](Self::new) with the settings and their file given.
@@ -153,6 +163,7 @@ impl OcriaApp {
             pull: None,
             dialog_open: false,
             notice_expires: None,
+            termination: TerminationRequest::default(),
         };
         app.check_engine();
         // The tour runs on the first launch, and again whenever the user asks for it.
@@ -175,6 +186,10 @@ impl OcriaApp {
     /// Runs one frame: takes in what the background threads reported, draws, applies the actions.
     pub fn update(&mut self, ui: &mut Ui) {
         self.receive();
+        if self.termination.is_requested() {
+            // A normal close, so that `on_exit` stops the running `lit` processes.
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(left) = self.expire_notice(Instant::now()) {
             // Nothing else wakes an idle window up to take the notice away.
             ui.ctx().request_repaint_after(left);
@@ -668,6 +683,29 @@ mod tests {
         assert_eq!(app.model.settings.lit_path, None);
         assert_eq!(app.engine_check, 10);
         assert_eq!(app.model.state.engine, EngineStatus::Checking);
+    }
+
+    /// Runs one frame of `app` and returns the commands it sent to the window.
+    fn commands_of_a_frame(app: &mut OcriaApp) -> Vec<egui::ViewportCommand> {
+        let mut output = egui::Context::default().run_ui(egui::RawInput::default(), |ui| {
+            app.update(ui);
+        });
+        // Nothing paints these frames: egui insists that the texture uploads are dealt with.
+        output.textures_delta.clear();
+        output.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .clone()
+    }
+
+    #[test]
+    fn a_termination_request_closes_the_window_so_that_lit_is_stopped() {
+        let mut app = app_without_engine_check();
+        assert!(!commands_of_a_frame(&mut app).contains(&egui::ViewportCommand::Close));
+
+        app.termination.request();
+
+        assert!(commands_of_a_frame(&mut app).contains(&egui::ViewportCommand::Close));
+        app.shutdown();
     }
 
     #[test]

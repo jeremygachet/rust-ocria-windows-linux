@@ -8,6 +8,11 @@ use std::process::Command;
 
 use super::process::run_cancellable;
 use super::{CancelToken, ConversionError, ConversionRequest, Converter};
+use crate::format::OutputFormat;
+
+/// Value of `--max-pages`. `lit parse` stops after 1000 pages unless told otherwise, which would
+/// silently cut a longer PDF; this is far above the size of any real document.
+const MAX_PAGES: &str = "100000";
 
 /// Builds the `lit parse` argument list for `req`.
 ///
@@ -25,7 +30,15 @@ pub fn build_args(req: &ConversionRequest) -> Vec<OsString> {
         OsString::from("ocria-nano"),
         OsString::from("--ocr-language"),
         OsString::from(&req.ocr_language),
+        OsString::from("--max-pages"),
+        OsString::from(MAX_PAGES),
     ];
+    if req.format == OutputFormat::Markdown {
+        // The default placeholders (`![](img_p1_1.png)`) link image files that the app never
+        // asks `lit` to write, so they would be broken links.
+        args.push(OsString::from("--image-mode"));
+        args.push(OsString::from("off"));
+    }
     if let Some(pages) = non_empty(req.target_pages.as_deref()) {
         args.push(OsString::from("--target-pages"));
         args.push(OsString::from(pages));
@@ -98,8 +111,6 @@ fn remove_partial_output(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::format::OutputFormat;
-    use std::ffi::OsString;
 
     fn req(
         input: &str,
@@ -138,6 +149,10 @@ mod tests {
                 "ocria-nano",
                 "--ocr-language",
                 "eng",
+                "--max-pages",
+                "100000",
+                "--image-mode",
+                "off",
                 "-q"
             ])
         );
@@ -156,12 +171,45 @@ mod tests {
             build_args(&r)[9..],
             os([
                 "eng",
+                "--max-pages",
+                "100000",
                 "--target-pages",
                 "1-5,10",
                 "--password=p@ss word",
                 "-q"
             ])[..]
         );
+    }
+
+    #[test]
+    fn every_format_lifts_the_page_limit_of_lit() {
+        // `lit parse` stops after 1000 pages by default: a longer PDF would end up truncated.
+        for format in OutputFormat::ALL {
+            let args = build_args(&req("in.pdf", "out", format, None, None));
+            let position = args.iter().position(|a| a == "--max-pages");
+            assert_eq!(
+                position.and_then(|i| args.get(i + 1)),
+                Some(&OsString::from("100000")),
+                "{format:?}: {args:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_markdown_turns_the_image_placeholders_off() {
+        // Markdown would link `![](img_p1_1.png)` files that are never written; the other formats
+        // have no such links, so they do not get the flag.
+        let image_mode = OsString::from("--image-mode");
+        let markdown = build_args(&req("in.pdf", "out.md", OutputFormat::Markdown, None, None));
+        let at = markdown.iter().position(|a| *a == image_mode);
+        assert_eq!(
+            at.and_then(|i| markdown.get(i + 1)),
+            Some(&OsString::from("off"))
+        );
+        for format in [OutputFormat::Text, OutputFormat::Json] {
+            let args = build_args(&req("in.pdf", "out", format, None, None));
+            assert!(!args.contains(&image_mode), "{format:?}: {args:?}");
+        }
     }
 
     #[test]
