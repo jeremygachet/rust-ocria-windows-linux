@@ -2,7 +2,7 @@ English | [Français](README.fr.md)
 
 # OCRia-nano plugin for Claude Code
 
-This plugin lets Claude convert scanned and digital PDFs to Markdown, text or JSON on your computer, with [LiteParse](https://github.com/run-llama/liteparse) and Tesseract, or its OCRia-nano model if you install it. It uses the same engine as [OCRia-nano Desktop](../../README.md) but does not need the app.
+This plugin lets Claude convert scanned and digital PDFs to Markdown, text or JSON on your computer, with [LiteParse](https://github.com/run-llama/liteparse) and Tesseract, or its OCRia-nano model if you install it. It uses the same engine as [OCRia-nano Desktop](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/README.md) but does not need the app.
 
 ## Install
 
@@ -20,7 +20,7 @@ Scans are read with Tesseract, which works at once. Name the language of the doc
 
 The OCRia-nano model (about 75 MB, plus ONNX Runtime) is optional: ask Claude to install it, and the plugin then uses it by default. Its own licence requires a commercial agreement with LlamaIndex for organisations above 2 million US dollars in revenue or funding, except for evaluation.
 
-**For a whole organisation,** see the [administrator guide](../../docs/admin/admin-guide.en.md).
+**For a whole organisation,** see the [administrator guide](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/docs/admin/admin-guide.en.md).
 
 If Claude reports that `lit` is missing, the automatic installation failed, for example because the computer was offline. Run `npm i -g @llamaindex/liteparse@2.26.0`: the plugin also finds a LiteParse installed that way.
 

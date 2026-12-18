@@ -2,7 +2,7 @@
 
 # Plugin OCRia-nano pour Claude Code
 
-Ce plugin permet à Claude de convertir des PDF, scannés ou non, en Markdown, texte ou JSON sur votre ordinateur, avec [LiteParse](https://github.com/run-llama/liteparse) et Tesseract, ou son modèle OCRia-nano si vous l'installez. Il utilise le même moteur qu'[OCRia-nano Desktop](../../README.fr.md), mais n'a pas besoin de l'application.
+Ce plugin permet à Claude de convertir des PDF, scannés ou non, en Markdown, texte ou JSON sur votre ordinateur, avec [LiteParse](https://github.com/run-llama/liteparse) et Tesseract, ou son modèle OCRia-nano si vous l'installez. Il utilise le même moteur qu'[OCRia-nano Desktop](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/README.fr.md), mais n'a pas besoin de l'application.
 
 ## Installer
 
@@ -20,7 +20,7 @@ Les scans sont lus avec Tesseract, utilisable tout de suite. Précisez la langue
 
 Le modèle OCRia-nano (environ 75 Mo, plus ONNX Runtime) est facultatif : demandez à Claude de l'installer, et le plugin l'utilise ensuite par défaut. Sa propre licence exige un accord commercial avec LlamaIndex pour les organisations au-dessus de 2 millions de dollars de chiffre d'affaires ou de financement, sauf pour une évaluation.
 
-**Pour toute une organisation,** voir le [guide administrateur](../../docs/admin/guide-admin.fr.md).
+**Pour toute une organisation,** voir le [guide administrateur](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/docs/admin/guide-admin.fr.md).
 
 Si Claude signale que `lit` manque, l'installation automatique a échoué, par exemple parce que l'ordinateur était hors ligne. Lancez `npm i -g @llamaindex/liteparse@2.26.0` : le plugin trouve aussi un LiteParse installé ainsi.
 

@@ -116,7 +116,7 @@ Confirm these four points on one or two pilot computers before you announce the 
 
 ## Update and remove
 
-- **Update:** replace the content of the repository with the `marketplace` folder of the new package. With `autoUpdate`, computers follow. A change is only distributed if the `version` number increases.
+- **Update:** replace the content of the repository with the `marketplace` folder of the new package. With `autoUpdate`, Claude Code updates computers in the background. To force one computer: run `claude plugin marketplace update company-plugins`, then open a new session. A change is only distributed if the `version` number increases.
 - **Remove:** set `"ocria-nano@company-plugins": false` in `enabledPlugins`. The plugin is then blocked on every computer.
 
 ## Troubleshooting
@@ -125,7 +125,7 @@ Confirm these four points on one or two pilot computers before you announce the 
 |---|---|---|
 | The plugin is not in `/plugin` | Repository not accessible or settings not received | Check Git access from the computer, then reopen Claude Code |
 | "not in the allowed marketplace list" | `strictKnownMarketplaces` | Add your repository to the list |
-| `MISSING lit` | npm missing or `registry.npmjs.org` blocked during installation | Install Node.js, open the access, then uninstall and reinstall the plugin |
+| `MISSING lit` | npm missing or `registry.npmjs.org` blocked during installation | Install Node.js, open the access, then run `claude plugin install ocria-nano@company-plugins` on the computer and open a new session |
 | Failure on the first scan | Language data blocked | Open access to GitHub or use `TESSDATA_PREFIX` |
 | Wrong accents | Wrong language | Check `OCRIA_LANG` or name the language in the request |
 | "Your organisation chose tesseract" | `OCRIA_ENGINE` is doing its job | Nothing to do |

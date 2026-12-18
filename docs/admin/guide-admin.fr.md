@@ -116,7 +116,7 @@ Validez ces quatre points sur un ou deux postes pilotes avant d'annoncer le plug
 
 ## Mettre à jour et retirer
 
-- **Mettre à jour :** remplacez le contenu du dépôt par le dossier `marketplace` du nouveau paquet. Avec `autoUpdate`, les postes suivent. Un changement n'est distribué que si le numéro de `version` augmente.
+- **Mettre à jour :** remplacez le contenu du dépôt par le dossier `marketplace` du nouveau paquet. Avec `autoUpdate`, Claude Code met les postes à jour en arrière-plan. Pour forcer un poste : lancez `claude plugin marketplace update company-plugins`, puis ouvrez une nouvelle session. Un changement n'est distribué que si le numéro de `version` augmente.
 - **Retirer :** mettez `"ocria-nano@company-plugins": false` dans `enabledPlugins`. Le plugin est alors bloqué sur tous les postes.
 
 ## Dépannage
@@ -125,7 +125,7 @@ Validez ces quatre points sur un ou deux postes pilotes avant d'annoncer le plug
 |---|---|---|
 | Le plugin n'apparaît pas dans `/plugin` | Dépôt inaccessible ou réglages non reçus | Vérifiez l'accès Git depuis le poste, puis rouvrez Claude Code |
 | « not in the allowed marketplace list » | `strictKnownMarketplaces` | Ajoutez votre dépôt à la liste |
-| `MISSING lit` | npm absent ou `registry.npmjs.org` bloqué pendant l'installation | Installez Node.js, ouvrez l'accès, puis désinstallez et réinstallez le plugin |
+| `MISSING lit` | npm absent ou `registry.npmjs.org` bloqué pendant l'installation | Installez Node.js, ouvrez l'accès, puis lancez `claude plugin install ocria-nano@company-plugins` sur le poste et ouvrez une nouvelle session |
 | Échec au premier scan | Données de langue bloquées | Ouvrez l'accès à GitHub ou utilisez `TESSDATA_PREFIX` |
 | Accents faux | Mauvaise langue | Vérifiez `OCRIA_LANG` ou précisez la langue dans la demande |
 | « Your organisation chose tesseract » | `OCRIA_ENGINE` fait son travail | Rien à faire |
