@@ -287,6 +287,26 @@ fn a_new_lit_path_triggers_a_new_detection() {
 }
 
 #[test]
+fn a_setting_edited_in_the_settings_window_is_saved() {
+    let scenario = Scenario::new("models=installed");
+    let mut app = scenario.app();
+    wait_for_engine(&mut app, &ready());
+    app.run();
+
+    app.get_by_label("☰").click();
+    app.run();
+    app.get_by_label("Settings").click();
+    app.run();
+    app.get_by_label("Parallel conversions")
+        .set_value_accesskit(4.0);
+    app.run();
+
+    assert_eq!(app.state().model().settings.parallelism, 4);
+    let saved = fs::read_to_string(&scenario.settings_path).expect("the settings were saved");
+    assert!(saved.contains("parallelism = 4"), "{saved}");
+}
+
+#[test]
 fn unchanged_lit_path_keeps_the_engine_status() {
     let scenario = Scenario::new("models=installed");
     let mut app = scenario.app();

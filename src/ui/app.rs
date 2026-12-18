@@ -40,6 +40,8 @@ enum Background {
     FilesPicked(Vec<PathBuf>),
     /// The folder picker closed; `None` when it was cancelled.
     DestinationPicked(Option<PathBuf>),
+    /// The picker of the `lit` executable closed; `None` when it was cancelled.
+    LitPicked(Option<PathBuf>),
 }
 
 /// Sends answers to the UI thread and wakes it up.
@@ -193,6 +195,7 @@ impl OcriaApp {
             UiAction::AddFiles(paths) => self.add_files(&paths),
             UiAction::BrowseFiles => self.browse_files(),
             UiAction::ChooseDestination => self.choose_destination(),
+            UiAction::ChooseLitPath => self.choose_lit_path(),
             UiAction::SetFormat(format) => {
                 self.model.settings.output_format = format;
                 self.save_settings();
@@ -269,6 +272,13 @@ impl OcriaApp {
                 if let Some(folder) = folder {
                     self.model.settings.destination = folder;
                     self.save_settings();
+                }
+            }
+            Background::LitPicked(file) => {
+                self.dialog_open = false;
+                if let Some(file) = file {
+                    self.model.settings.lit_path = Some(file);
+                    self.settings_changed();
                 }
             }
         }
@@ -373,6 +383,23 @@ impl OcriaApp {
         });
     }
 
+    fn choose_lit_path(&mut self) {
+        let start = self
+            .model
+            .settings
+            .lit_path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        self.open_dialog(move || {
+            let mut dialog = rfd::FileDialog::new();
+            if let Some(folder) = start {
+                dialog = dialog.set_directory(folder);
+            }
+            Background::LitPicked(dialog.pick_file())
+        });
+    }
+
     /// Runs a native dialog on its own thread so that the window keeps drawing; one at a time.
     fn open_dialog(&mut self, pick: impl FnOnce() -> Background + Send + 'static) {
         if self.dialog_open {
@@ -384,6 +411,9 @@ impl OcriaApp {
 
     /// Opens the demo tour on its first step.
     fn start_tour(&mut self) {
+        // The windows could cover the widgets the tour points at.
+        self.model.settings_open = false;
+        self.model.help_open = false;
         self.model.tour = Some((Tour::default(), Instant::now()));
     }
 
@@ -578,6 +608,66 @@ mod tests {
 
         assert_eq!(app.model.state.engine, EngineStatus::Checking);
         assert_eq!(app.lit_program.get(), None);
+    }
+
+    #[test]
+    fn a_chosen_lit_program_is_stored_saved_and_detected() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings_path = dir.path().join("settings.toml");
+        let settings = Settings {
+            demo_tour_seen: true,
+            ..Settings::default()
+        };
+        let mut app = OcriaApp::with_settings(
+            egui::Context::default(),
+            settings,
+            Some(settings_path.clone()),
+        );
+        app.engine_check = 10;
+        let lit = dir.path().join("lit");
+        app.dialog_open = true;
+        app.mailbox.send(Background::LitPicked(Some(lit.clone())));
+
+        app.receive();
+
+        assert!(!app.dialog_open);
+        assert_eq!(app.model.settings.lit_path, Some(lit.clone()));
+        assert_eq!(
+            Settings::load_from(&settings_path).lit_path,
+            Some(lit.clone())
+        );
+        // `lit` is looked for again, at its new place.
+        assert_eq!(app.engine_check, 11);
+        assert_eq!(app.checked_lit_path, Some(lit));
+        app.shutdown();
+    }
+
+    #[test]
+    fn starting_the_tour_closes_the_windows_that_would_hide_what_it_shows() {
+        let mut app = app_without_engine_check();
+        app.model.settings_open = true;
+        app.model.help_open = true;
+
+        app.dispatch(UiAction::StartTour);
+
+        assert!(app.model.tour.is_some());
+        assert!(!app.model.settings_open);
+        assert!(!app.model.help_open);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_cancelled_lit_picker_changes_nothing() {
+        let mut app = app_without_engine_check();
+        app.dialog_open = true;
+        app.mailbox.send(Background::LitPicked(None));
+
+        app.receive();
+
+        assert!(!app.dialog_open);
+        assert_eq!(app.model.settings.lit_path, None);
+        assert_eq!(app.engine_check, 10);
+        assert_eq!(app.model.state.engine, EngineStatus::Checking);
     }
 
     #[test]

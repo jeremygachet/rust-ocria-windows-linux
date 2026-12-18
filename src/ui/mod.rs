@@ -6,9 +6,13 @@
 //! that report through channels and wake the UI with `request_repaint`.
 
 mod app;
+mod dialog;
 mod drop_zone;
 mod engine_banner;
+mod help;
 mod job_list;
+mod menu;
+mod settings_panel;
 mod tour_overlay;
 
 use std::path::{Path, PathBuf};
@@ -46,6 +50,8 @@ pub enum UiAction {
     InstallModel,
     /// Detect `lit` and the model again.
     RecheckEngine,
+    /// Open the file picker for the LiteParse executable.
+    ChooseLitPath,
     /// Open the settings window.
     OpenSettings,
     /// Open the help window.
@@ -86,6 +92,8 @@ pub struct UiModel {
     pub tour: Option<(Tour, Instant)>,
     /// Rectangles recorded by the last `show`.
     pub highlights: Highlights,
+    /// Settings typed in the settings window that are not valid, so not stored (yet).
+    settings_draft: settings_panel::SettingsDraft,
 }
 
 impl UiModel {
@@ -100,8 +108,9 @@ impl UiModel {
 
 /// Draws the main screen into `ui` and returns what the user did.
 ///
-/// Records where the tour targets were drawn in `model.highlights`. Never changes anything else
-/// in the model: the caller applies the returned actions.
+/// Records where the tour targets were drawn in `model.highlights`. Changes nothing else in the
+/// model but what the user edits in the settings window and closes it with: the caller applies the
+/// returned actions.
 pub fn show(ui: &mut Ui, model: &mut UiModel) -> Vec<UiAction> {
     let mut actions = Vec::new();
     model.highlights = Highlights::default();
@@ -115,6 +124,8 @@ pub fn show(ui: &mut Ui, model: &mut UiModel) -> Vec<UiAction> {
         ui.add_space(SECTION_SPACING);
         show_jobs(ui, model, &mut actions);
     });
+    actions.extend(settings_panel::show_settings(ui.ctx(), model));
+    help::show_help(ui.ctx(), model);
     // Drawn last, once the tour targets of this frame are known.
     actions.extend(tour_overlay::show_tour(ui.ctx(), model));
     actions
@@ -125,12 +136,7 @@ fn show_header(ui: &mut Ui, model: &mut UiModel, actions: &mut Vec<UiAction>) {
     ui.horizontal(|ui| {
         ui.heading(t(model.settings.language, Msg::AppTitle));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let menu = ui.button("☰");
-            model.highlights.menu = Some(menu.rect);
-            // Until the popup menu exists, the button opens the settings.
-            if menu.clicked() {
-                actions.push(UiAction::OpenSettings);
-            }
+            actions.extend(menu::show_menu(ui, model));
         });
     });
 }
