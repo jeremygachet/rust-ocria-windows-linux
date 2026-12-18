@@ -100,6 +100,10 @@ Oui. L'application demande à `lit` de lire jusqu'à 100 000 pages, alors que `
 
 Non. LiteParse peut repérer l'emplacement d'une figure par un lien de substitution comme `![](img_p1_1.png)`, qui pointe vers un fichier image qu'il n'écrit que sur demande. L'application ne demande jamais d'images : pour le Markdown, elle transmet donc `--image-mode off` et le fichier ne contient aucun lien d'image. Les sorties texte et JSON n'en contiennent jamais.
 
+### La sortie Markdown conserve-t-elle les en-têtes et pieds de page ?
+
+Oui. Par défaut, LiteParse retire du Markdown les textes qui se ressemblent en haut ou en bas de plusieurs pages. De vrais titres, comme « Facture 2026-1 » et « Facture 2026-2 », peuvent ainsi disparaître sans aucune erreur. Pour le Markdown, l'application transmet donc `--keep-headers-footers` afin de ne perdre aucun titre. En contrepartie, les vrais en-têtes et pieds de page répétés sont conservés eux aussi et apparaissent à chaque page. Les sorties texte et JSON conservent toujours ces textes.
+
 ### Quel format de sortie choisir ?
 
 Markdown, le format par défaut, convient au texte avec titres et tableaux. Le texte brut donne le contenu sans mise en forme. Le JSON s'adresse aux programmes : il contient le texte avec sa position dans la page.

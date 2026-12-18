@@ -69,6 +69,10 @@ fn a_long_document_is_not_cut_at_the_default_page_limit_of_lit() {
         lines.windows(2).any(|pair| pair == ["--image-mode", "off"]),
         "arguments seen by lit: {written}"
     );
+    assert!(
+        lines.contains(&"--keep-headers-footers"),
+        "arguments seen by lit: {written}"
+    );
 }
 
 #[test]

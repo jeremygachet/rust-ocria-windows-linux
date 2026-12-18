@@ -82,7 +82,8 @@ L'application ne construit jamais de commande shell. `build_args` renvoie une li
 ```
 lit parse <entrée> --format <markdown|text|json> -o <sortie>
     --ocr-backend ocria-nano --ocr-language <langue> --max-pages 100000
-    [--image-mode off] [--target-pages <pages>] [--password=<mot de passe>] -q
+    [--image-mode off --keep-headers-footers] [--target-pages <pages>]
+    [--password=<mot de passe>] -q
 ```
 
 | Option | Signification |
@@ -93,6 +94,7 @@ lit parse <entrée> --format <markdown|text|json> -o <sortie>
 | `--ocr-language` | Réglage `ocr_language`, `eng` par défaut. LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano, qui choisit lui-même l'écriture de chaque ligne. |
 | `--max-pages 100000` | Toujours transmis. `lit parse` s'arrête par défaut après 1000 pages, sans signaler les pages abandonnées : un PDF plus long finirait donc Terminé avec 1000 pages. 100000 dépasse de très loin n'importe quel document réel. |
 | `--image-mode off` | Transmis seulement pour le Markdown. Par défaut, `lit` écrit des liens de substitution comme `![](img_p1_1.png)` vers des fichiers image qu'il ne crée qu'avec `--extract-images` : ce seraient des liens cassés. Les sorties texte et JSON ne contiennent pas de tels liens et ne reçoivent pas cette option. |
+| `--keep-headers-footers` | Transmis seulement pour le Markdown. Par défaut, `lit` retire les textes qui se ressemblent en haut ou en bas de plusieurs pages, pris pour des en-têtes ou pieds de page répétés, avec le code de sortie 0 : un scan de deux pages intitulées « Facture numéro 2026-1 » et « Facture numéro 2026-2 » perd ses deux titres. Avec l'option, les vrais en-têtes et pieds de page répétés sont conservés eux aussi. Les sorties texte et JSON ne retirent jamais ces textes et ne reçoivent pas cette option. |
 | `--target-pages` | Transmis seulement si le réglage n'est pas vide |
 | `--password=<valeur>` | Transmis seulement si un mot de passe est défini, en un seul argument `--password=<valeur>` : l'analyseur d'options de `lit` lit une valeur séparée qui commence par `-` comme une option inconnue |
 | `-q` | Mode silencieux |

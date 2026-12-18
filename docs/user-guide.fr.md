@@ -284,6 +284,10 @@ Oui. L'application demande à `lit` de lire jusqu'à 100 000 pages, alors que `
 
 Non. LiteParse peut repérer l'emplacement d'une figure par un lien de substitution comme `![](img_p1_1.png)`, qui pointe vers un fichier image qu'il n'écrit que sur demande. L'application ne demande jamais d'images : pour le Markdown, elle transmet donc `--image-mode off` et le fichier ne contient aucun lien d'image. Les sorties texte et JSON n'en contiennent jamais.
 
+### La sortie Markdown conserve-t-elle les en-têtes et pieds de page ?
+
+Oui. Par défaut, LiteParse retire du Markdown les textes qui se ressemblent en haut ou en bas de plusieurs pages. De vrais titres, comme « Facture 2026-1 » et « Facture 2026-2 », peuvent ainsi disparaître sans aucune erreur. Pour le Markdown, l'application transmet donc `--keep-headers-footers` afin de ne perdre aucun titre. En contrepartie, les vrais en-têtes et pieds de page répétés sont conservés eux aussi et apparaissent à chaque page. Les sorties texte et JSON conservent toujours ces textes.
+
 ### Quelles langues OCRia-nano Desktop sait-il lire ?
 
 OCRia-nano choisit lui-même l'écriture de chaque ligne de texte : vous n'avez donc pas de langue à choisir. Le réglage **Langue de l'OCR** est tout de même transmis à `lit` sous la forme `--ocr-language` (`eng` par défaut), mais LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano : le modifier, par exemple en `fra+eng`, donne le même résultat. L'application ne contrôle que la forme du code (lettres minuscules, `_` et `+`). Consultez la documentation de LiteParse si une version ultérieure l'utilise.
