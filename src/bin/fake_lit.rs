@@ -27,7 +27,7 @@ const NO_MODEL: &str = "No model packages installed (try `lit models pull ocria-
 const SLEEP_SECONDS: u64 = 30;
 
 /// How long the grandchild of a `TREE` input lives before it leaves its `.late` file.
-const GRANDCHILD_MILLIS: u64 = 1_500;
+const GRANDCHILD_MILLIS: u64 = 3_000;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();

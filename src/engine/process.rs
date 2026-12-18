@@ -108,7 +108,9 @@ pub fn run_cancellable(
     // that left it, which no kill of the group can reach.
     if !drained && !cancelled {
         // A descendant outlived the process and still holds a pipe: it must not stay behind as
-        // an orphan. Best effort, then take what the pipes still hold.
+        // an orphan. Best effort, then take what the pipes still hold. The leader was already
+        // reaped, so in theory its group id could have been reused within the short grace period;
+        // that risk is accepted (the cancel path above kills before reaping and has no such risk).
         let _ = child.kill();
         collect(SHORT_DRAIN_GRACE);
     }

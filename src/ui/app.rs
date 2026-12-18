@@ -213,11 +213,11 @@ impl OcriaApp {
 
     /// Does what `action` asks for.
     ///
-    /// While the demo tour is open only its own buttons count (and asking for the tour again): the
-    /// overlay blocks the pointer, not the keyboard, so Tab and Enter can still activate the
-    /// widgets below it.
+    /// While the demo tour is open only its own buttons count: the overlay blocks the pointer, not
+    /// the keyboard, so Tab and Enter can still activate the widgets below it (the menu's "Show
+    /// demo" included, which would silently restart the tour).
     pub fn dispatch(&mut self, action: UiAction) {
-        if self.model.tour.is_some() && !matches!(action, UiAction::Tour(_) | UiAction::StartTour) {
+        if self.model.tour.is_some() && !matches!(action, UiAction::Tour(_)) {
             return;
         }
         match action {
@@ -663,8 +663,6 @@ mod tests {
 
         app.dispatch(UiAction::Tour(TourEvent::Next));
         assert!(app.model.tour.is_some());
-        app.dispatch(UiAction::StartTour);
-        assert!(app.model.tour.is_some());
         app.dispatch(UiAction::Tour(TourEvent::Skip));
         assert!(app.model.tour.is_none());
 
@@ -779,6 +777,20 @@ mod tests {
         // `lit` is looked for again, at its new place.
         assert_eq!(app.engine_check, 11);
         assert_eq!(app.checked_lit_path, Some(lit));
+        app.shutdown();
+    }
+
+    #[test]
+    fn asking_for_the_tour_again_does_not_restart_it() {
+        let (mut app, _dir, _files) = app_touring_with_files();
+        app.dispatch(UiAction::Tour(TourEvent::Next));
+        let step = app.model.tour.as_ref().map(|(tour, _)| tour.position());
+        assert_eq!(step, Some((2, 4)));
+
+        app.dispatch(UiAction::StartTour);
+
+        let step = app.model.tour.as_ref().map(|(tour, _)| tour.position());
+        assert_eq!(step, Some((2, 4)));
         app.shutdown();
     }
 

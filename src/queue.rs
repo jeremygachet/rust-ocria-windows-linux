@@ -70,7 +70,8 @@ impl Queue {
     /// Creates a queue and the receiver of its events.
     ///
     /// `parallelism` is clamped to at least 1. `notify` runs on whichever thread produced the
-    /// event, after the event was sent and with no internal lock held; it must not block.
+    /// event, after the event was sent and with no internal lock held; it must neither block nor
+    /// panic (a panic while a job is being admitted would leave its slot taken for good).
     pub fn new(
         converter: Arc<dyn Converter>,
         parallelism: usize,

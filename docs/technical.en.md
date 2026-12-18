@@ -152,7 +152,7 @@ Consequences:
 - One failing job does not stop the others.
 - `set_parallelism` is the only setting the queue reads live. Everything else is snapshotted into the `JobSpec` when the file is added.
 - `shutdown` drops waiting jobs, cancels running ones and returns when their threads have ended. A job that is still waiting for its admission is dropped without an event.
-- A slow or unreachable network share delays the admission of the jobs queued behind it, since they wait for their turn, and `shutdown` waits for the file system call that is stuck, which no code can interrupt. The window itself stays responsive.
+- A slow or unreachable network share delays the admission of the jobs queued behind it, since they wait for their turn, and `shutdown` waits for the file system call that is stuck, which no code can interrupt. The window stays responsive while converting, but closing the app can wait for a stuck share.
 
 Intake is the exception to "no file system on the UI thread". `AppState::add_files` calls `intake`, which tests each dropped path (`is_dir`) and resolves it with `fs::canonicalize`, because the rows and the "files ignored" notice must exist as soon as the drop is handled. Dropping files from an unreachable network share can therefore freeze the window until the file system answers. Making intake asynchronous would change the contract of `add_files` for a rare case, so it is left as a known limitation.
 
@@ -183,7 +183,7 @@ The native dialogs of `rfd` block until they close, so each one runs on a thread
 
 `src/tour.rs` is pure. `Tour` steps through four `TourStep` values (drop zone, format, destination, menu) with `Next`, `Back` and `Skip`. `simulated_states(elapsed)` returns the state of the three sample rows within a 5000 ms cycle. The overlay in `src/ui/tour_overlay.rs` only draws; it needs no process, file or network.
 
-The overlay swallows the pointer only, so Tab and Enter could still activate the widgets under it. `OcriaApp::dispatch` therefore ignores every `UiAction` except `Tour(..)` and `StartTour` while the tour is open, and `add_files` refuses real files for the same reason.
+The overlay swallows the pointer only, so Tab and Enter could still activate the widgets under it. `OcriaApp::dispatch` therefore ignores every `UiAction` except `Tour(..)` while the tour is open (so even the menu's "Show demo" cannot restart it), and `add_files` refuses real files for the same reason.
 
 ## How do I build the app?
 

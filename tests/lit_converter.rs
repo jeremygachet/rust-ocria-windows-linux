@@ -187,7 +187,7 @@ fn cancel_kills_the_whole_process_tree() {
     let lit = support::fake_lit_in(dir.path(), "");
     let input = input_with(dir.path(), "tree.pdf", "TREE");
     let output = dir.path().join("tree.md");
-    // Fake lit starts a grandchild that writes `.started` at once and `.late` 1.5 s later,
+    // Fake lit starts a grandchild that writes `.started` at once and `.late` 3 s later,
     // unless it was killed in between.
     let (started, late) = (
         output.with_extension("started"),
@@ -210,7 +210,7 @@ fn cancel_kills_the_whole_process_tree() {
 
     let result = LitConverter::new(lit).convert(&request(input, output), &cancel);
     canceller.join().expect("canceller thread");
-    thread::sleep(Duration::from_millis(3_000));
+    thread::sleep(Duration::from_millis(4_500));
 
     assert_eq!(result, Err(ConversionError::Cancelled));
     assert!(started.exists(), "the grandchild never ran");

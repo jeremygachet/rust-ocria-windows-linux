@@ -152,7 +152,7 @@ Conséquences :
 - Un job en échec n'arrête pas les autres.
 - `set_parallelism` est le seul réglage que la file lit en continu. Tout le reste est copié dans le `JobSpec` à l'ajout du fichier.
 - `shutdown` abandonne les jobs en attente, annule ceux qui tournent et ne rend la main qu'une fois leurs threads terminés. Un job qui attend encore son admission est abandonné sans événement.
-- Un partage réseau lent ou injoignable retarde l'admission des jobs placés derrière lui, puisqu'ils attendent leur tour, et `shutdown` attend l'appel au système de fichiers resté bloqué, qu'aucun code ne peut interrompre. La fenêtre, elle, reste réactive.
+- Un partage réseau lent ou injoignable retarde l'admission des jobs placés derrière lui, puisqu'ils attendent leur tour, et `shutdown` attend l'appel au système de fichiers resté bloqué, qu'aucun code ne peut interrompre. La fenêtre reste réactive pendant les conversions, mais la fermeture de l'application peut attendre un partage bloqué.
 
 L'admission des fichiers fait exception à la règle « pas de système de fichiers sur le thread de l'interface ». `AppState::add_files` appelle `intake`, qui teste chaque chemin déposé (`is_dir`) et le résout avec `fs::canonicalize`, car les lignes et l'avis « fichiers ignorés » doivent exister dès que le dépôt est traité. Déposer des fichiers depuis un partage réseau injoignable peut donc figer la fenêtre jusqu'à la réponse du système de fichiers. Rendre l'admission asynchrone changerait le contrat de `add_files` pour un cas rare ; c'est donc une limite connue.
 
@@ -183,7 +183,7 @@ Les boîtes de dialogue natives de `rfd` bloquent jusqu'à leur fermeture : cha
 
 `src/tour.rs` est pur. `Tour` parcourt quatre valeurs `TourStep` (zone de dépôt, format, destination, menu) avec `Next`, `Back` et `Skip`. `simulated_states(elapsed)` renvoie l'état des trois lignes d'exemple au sein d'un cycle de 5000 ms. La surcouche de `src/ui/tour_overlay.rs` ne fait que dessiner ; elle n'a besoin d'aucun processus, fichier ou réseau.
 
-La surcouche n'arrête que le pointeur : Tab et Entrée pourraient donc encore activer les widgets placés dessous. `OcriaApp::dispatch` ignore par conséquent toute `UiAction` sauf `Tour(..)` et `StartTour` tant que la visite guidée est ouverte, et `add_files` refuse aussi les fichiers réels pour la même raison.
+La surcouche n'arrête que le pointeur : Tab et Entrée pourraient donc encore activer les widgets placés dessous. `OcriaApp::dispatch` ignore par conséquent toute `UiAction` sauf `Tour(..)` tant que la visite guidée est ouverte (même « Visite guidée » du menu ne peut donc pas la relancer), et `add_files` refuse aussi les fichiers réels pour la même raison.
 
 ## Comment compiler l'application ?
 
