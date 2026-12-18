@@ -132,6 +132,10 @@ It is not tested there. Windows 10 and 11 and Ubuntu 22.04 and later are the sup
 
 The app stops every running `lit` process together with the processes it started, deletes the partial output files and drops the waiting files. It also stops a running LiteParse installation or model download. There is no confirmation prompt.
 
+## Can Claude use OCRia-nano?
+
+Yes, in Claude Code, through the plugin of this repository: `/plugin marketplace add jeremygachet/rust-ocria-windows-linux`, then `/plugin install ocria-nano@jeremygachet`. It calls `lit` directly and does not need the app. See the [plugin page](plugins/ocria-nano/README.md).
+
 ## Documentation
 
 - [User guide, English](docs/user-guide.en.md): installation, first launch, conversion, settings, troubleshooting.

@@ -1,0 +1,12 @@
+{
+  "name": "jeremygachet",
+  "description": "Claude Code plugins published with OCRia-nano Desktop.",
+  "owner": { "name": "jeremygachet" },
+  "plugins": [
+    {
+      "name": "ocria-nano",
+      "source": "./plugins/ocria-nano",
+      "description": "Convert scanned and digital PDFs to Markdown, text or JSON on your own computer with LiteParse and OCRia-nano."
+    }
+  ]
+}

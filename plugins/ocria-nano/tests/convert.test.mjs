@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const script = path.join(here, "../skills/convert/scripts/convert.mjs");
+
+function setup(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ocria é (test) "));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+function run(args, env = {}) {
+  return spawnSync(process.execPath, [script, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, OCRIA_LIT: path.join(here, "fake-lit.mjs"), ...env },
+  });
+}
+
+test("writes Markdown next to the PDF with the flags that keep it complete", (t) => {
+  const dir = setup(t);
+  const r = run([path.join(dir, "a b.pdf")]);
+  assert.equal(r.status, 0, r.stderr);
+  const args = fs.readFileSync(path.join(dir, "a b.md"), "utf8").split("\n");
+  assert.equal(args[1], path.join(dir, "a b.pdf"));
+  assert.ok(args.includes("--keep-headers-footers"));
+  assert.equal(args[args.indexOf("--max-pages") + 1], "100000");
+  assert.equal(args[args.indexOf("--ocr-backend") + 1], "ocria-nano");
+});
+
+test("never overwrites a file", (t) => {
+  const dir = setup(t);
+  fs.writeFileSync(path.join(dir, "a.md"), "KEEP");
+  run([path.join(dir, "a.pdf")]);
+  const r = run([path.join(dir, "a.pdf")]);
+  assert.equal(fs.readFileSync(path.join(dir, "a.md"), "utf8"), "KEEP");
+  assert.ok(fs.existsSync(path.join(dir, "a (1).md")));
+  assert.match(r.stdout, /a \(2\)\.md/);
+});
+
+test("a failed PDF is reported, leaves no file and does not stop the others", (t) => {
+  const dir = setup(t);
+  const r = run(["bad.pdf", "good.pdf"].map((f) => path.join(dir, f)));
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /FAILED .*bad\.pdf: Error: PDF error: invalid PDF format/);
+  assert.match(r.stdout, /OK .*good\.pdf/);
+  assert.deepEqual(fs.readdirSync(dir), ["good.md"]);
+});
+
+test("an output without text is not reported as a success", (t) => {
+  const r = run(["--format", "text", path.join(setup(t), "blank.pdf")]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^EMPTY /);
+});
+
+test("passes format, folder, pages and a password that starts with a dash", (t) => {
+  const dir = setup(t);
+  const out = path.join(dir, "new", "folder");
+  const r = run(["--format", "json", "--out-dir", out, "--pages", "1-2", "--password=-x y", path.join(dir, "a.pdf")]);
+  assert.equal(r.status, 0, r.stderr);
+  const args = fs.readFileSync(path.join(out, "a.json"), "utf8").split("\n");
+  assert.equal(args[args.indexOf("--target-pages") + 1], "1-2");
+  assert.ok(args.includes("--password=-x y"));
+  assert.ok(!args.includes("--keep-headers-footers"));
+});
+
+test("names what is missing", () => {
+  for (const [mode, expected] of [["llvm", /MISSING lit/], ["no-model", /MISSING model/], ["incomplete", /MISSING model/]]) {
+    const r = run(["--check"], { FAKE_LIT: mode });
+    assert.equal(r.status, 3, mode);
+    assert.match(r.stderr, expected);
+  }
+  assert.match(run(["--check"]).stdout, /^READY /);
+});
+
+test("rejects wrong arguments", () => {
+  assert.equal(run([]).status, 2);
+  assert.equal(run(["--format", "docx", "a.pdf"]).status, 2);
+  assert.equal(run(["--nope", "a.pdf"]).status, 2);
+});
