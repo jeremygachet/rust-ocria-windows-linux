@@ -9,6 +9,7 @@ mod app;
 mod drop_zone;
 mod engine_banner;
 mod job_list;
+mod tour_overlay;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -114,6 +115,8 @@ pub fn show(ui: &mut Ui, model: &mut UiModel) -> Vec<UiAction> {
         ui.add_space(SECTION_SPACING);
         show_jobs(ui, model, &mut actions);
     });
+    // Drawn last, once the tour targets of this frame are known.
+    actions.extend(tour_overlay::show_tour(ui.ctx(), model));
     actions
 }
 
