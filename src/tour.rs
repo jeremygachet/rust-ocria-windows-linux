@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn back_stops_at_first_step() {
         let mut t = Tour::default();
-        t.handle(TourEvent::Back);
+        assert_eq!(t.handle(TourEvent::Back), TourOutcome::Continue);
         assert_eq!(t.position(), (1, 4));
     }
 
@@ -191,6 +191,11 @@ mod tests {
         assert_eq!(at(3499), [Done, Done, Converting]);
         assert_eq!(at(3500), [Done, Done, Done]);
         assert_eq!(at(4999), [Done, Done, Done]);
+    }
+
+    #[test]
+    fn simulated_batch_shows_three_named_pdfs() {
+        assert_eq!(SIM_FILES, ["report.pdf", "invoice.pdf", "scan.pdf"]);
     }
 
     #[test]

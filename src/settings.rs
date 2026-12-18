@@ -111,13 +111,8 @@ impl Settings {
         Settings {
             output_format: field(table, "output_format").unwrap_or(defaults.output_format),
             destination: field(table, "destination").unwrap_or(defaults.destination),
-            parallelism: count_field(
-                table,
-                "parallelism",
-                &PARALLELISM_RANGE,
-                defaults.parallelism,
-            ),
-            max_files: count_field(table, "max_files", &MAX_FILES_RANGE, defaults.max_files),
+            parallelism: count_field(table, "parallelism", defaults.parallelism),
+            max_files: count_field(table, "max_files", defaults.max_files),
             ocr_language: field(table, "ocr_language").unwrap_or(defaults.ocr_language),
             target_pages: field(table, "target_pages").unwrap_or(defaults.target_pages),
             // Never read from disk, even if a hand-edited file contains one.
@@ -217,17 +212,10 @@ fn read_table(path: &Path) -> Option<toml::Table> {
     }
 }
 
-/// Reads a count from the table: a negative value becomes the range minimum,
-/// a wrong type falls back to `default`; the upper bound is applied by `sanitized`.
-fn count_field(
-    table: &toml::Table,
-    key: &str,
-    range: &RangeInclusive<usize>,
-    default: usize,
-) -> usize {
-    field::<i64>(table, key).map_or(default, |n| {
-        usize::try_from(n).map_or(*range.start(), |n| clamp_to(n, range))
-    })
+/// Reads a count from the table: a negative value becomes 0, a wrong type falls back to
+/// `default`. Keeping the value inside its range is left to `sanitized`.
+fn count_field(table: &toml::Table, key: &str, default: usize) -> usize {
+    field::<i64>(table, key).map_or(default, |n| usize::try_from(n).unwrap_or(0))
 }
 
 /// Reads one field of the settings table, logging and skipping an invalid value.
@@ -522,18 +510,23 @@ mod tests {
 
     #[test]
     fn default_path_ends_with_settings_toml() {
-        if let Some(path) = Settings::default_path() {
-            assert_eq!(
-                path.file_name(),
-                Some(std::ffi::OsStr::new("settings.toml"))
+        let Some(path) = Settings::default_path() else {
+            assert!(
+                std::env::home_dir().is_none(),
+                "a home folder exists, so the settings path must be known"
             );
-            // The app folder sits directly in the base config directory, as the
-            // spec says (`%APPDATA%\ocria-nano-desktop\settings.toml` on Windows).
-            assert_eq!(
-                path.parent().and_then(Path::file_name),
-                Some(std::ffi::OsStr::new("ocria-nano-desktop")),
-                "{path:?}"
-            );
-        }
+            return;
+        };
+        assert_eq!(
+            path.file_name(),
+            Some(std::ffi::OsStr::new("settings.toml"))
+        );
+        // The app folder sits directly in the base config directory, as the
+        // spec says (`%APPDATA%\ocria-nano-desktop\settings.toml` on Windows).
+        assert_eq!(
+            path.parent().and_then(Path::file_name),
+            Some(std::ffi::OsStr::new("ocria-nano-desktop")),
+            "{path:?}"
+        );
     }
 }

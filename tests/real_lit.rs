@@ -1,6 +1,6 @@
 //! Optional end-to-end test against a real LiteParse `lit` with the OCRia-nano
 //! model installed. It is ignored by default: run it on a machine that has both
-//! with `cargo test --test real_lit -- --include-ignored`.
+//! with `cargo test -- --ignored`.
 
 use std::fs;
 use std::path::Path;

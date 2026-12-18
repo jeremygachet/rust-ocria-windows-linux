@@ -297,8 +297,10 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              LiteParse executable: leave it on Automatic to find `lit` on the PATH, or browse to \
              the file.\n\
              Language: English or Français, applied immediately.\n\
-             Changes apply to the files you add afterwards. The number of parallel conversions \
-             applies from the next file that starts.",
+             Format, destination, OCR language, pages and password apply to the files you add \
+             afterwards. The other settings apply immediately; a new number of parallel \
+             conversions takes effect from the next file that starts, and running conversions \
+             are not interrupted.",
             "Format : Markdown, Texte ou JSON.\n\
              Destination : le dossier où les résultats sont enregistrés. Un fichier existant \
              n'est jamais écrasé : un numéro est ajouté au nom, par exemple rapport (1).md.\n\
@@ -315,8 +317,10 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              Exécutable LiteParse : laissez « Automatique » pour trouver `lit` dans le PATH, ou \
              indiquez son emplacement.\n\
              Langue : English ou Français, appliquée immédiatement.\n\
-             Les modifications s'appliquent aux fichiers ajoutés ensuite. Le nombre de \
-             conversions en parallèle s'applique dès le prochain fichier lancé.",
+             Le format, la destination, la langue de l'OCR, les pages et le mot de passe \
+             s'appliquent aux fichiers que vous ajoutez ensuite. Les autres réglages \
+             s'appliquent immédiatement ; un nouveau nombre de conversions en parallèle prend \
+             effet dès le prochain fichier lancé, sans interrompre les conversions en cours.",
         ),
         Msg::HelpTroubleTitle => ("Troubleshooting", "Dépannage"),
         Msg::HelpTroubleBody => (
@@ -368,23 +372,19 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
     }
 }
 
-/// Picks the singular or plural noun for `n`. French treats 0 as singular.
-fn noun(lang: Lang, n: usize, singular: &'static str, plural: &'static str) -> &'static str {
-    let is_singular = match lang {
-        Lang::En => n == 1,
-        Lang::Fr => n <= 1,
-    };
-    if is_singular { singular } else { plural }
+/// Picks the singular noun for exactly one, the plural otherwise.
+///
+/// No caller passes 0 (the file limit is at least 1 and an empty summary returns early), so
+/// French, which treats 0 as singular, needs no special case.
+fn noun(n: usize, singular: &'static str, plural: &'static str) -> &'static str {
+    if n == 1 { singular } else { plural }
 }
 
 /// The file limit hint shown in the drop zone, e.g. `up to 10 files at once`.
 pub fn up_to_files(lang: Lang, n: usize) -> String {
     match lang {
-        Lang::En => format!("up to {n} {} at once", noun(lang, n, "file", "files")),
-        Lang::Fr => format!(
-            "jusqu'à {n} {} à la fois",
-            noun(lang, n, "fichier", "fichiers")
-        ),
+        Lang::En => format!("up to {n} {} at once", noun(n, "file", "files")),
+        Lang::Fr => format!("jusqu'à {n} {} à la fois", noun(n, "fichier", "fichiers")),
     }
 }
 
@@ -413,12 +413,12 @@ pub fn ignored_summary(lang: Lang, not_pdf: usize, duplicates: usize, over_limit
     match lang {
         Lang::En => format!(
             "{total} {} ignored: {reasons}",
-            noun(lang, total, "file", "files")
+            noun(total, "file", "files")
         ),
         Lang::Fr => format!(
             "{total} {} {} : {reasons}",
-            noun(lang, total, "fichier", "fichiers"),
-            noun(lang, total, "ignoré", "ignorés")
+            noun(total, "fichier", "fichiers"),
+            noun(total, "ignoré", "ignorés")
         ),
     }
 }
@@ -551,81 +551,95 @@ mod tests {
         assert_eq!(toml::from_str::<W>(r#"l = "en""#).unwrap().l, Lang::En);
     }
 
-    /// Every key of the catalogue, used to check catalogue-wide properties.
+    /// Declares `ALL_MSGS`, every key of the catalogue, and `every_key_is_listed` from one list.
+    /// The `match` in the latter has no wildcard arm: a new `Msg` variant does not compile until
+    /// it is named in the `catalogue_keys!` call below, so `ALL_MSGS` cannot silently miss it.
     /// Translation completeness itself is enforced by the exhaustive `match` in `t`.
-    const ALL_MSGS: &[Msg] = &[
-        Msg::AppTitle,
-        Msg::FormatLabel,
-        Msg::DestinationLabel,
-        Msg::FormatMarkdown,
-        Msg::FormatText,
-        Msg::FormatJson,
-        Msg::DropTitle,
-        Msg::StateWaiting,
-        Msg::StateConverting,
-        Msg::StateDone,
-        Msg::StateFailed,
-        Msg::ShowDetails,
-        Msg::OpenFolder,
-        Msg::ClearFinished,
-        Msg::MenuSettings,
-        Msg::MenuHelp,
-        Msg::MenuDemo,
-        Msg::EngineChecking,
-        Msg::LitMissingTitle,
-        Msg::LitMissingBody,
-        Msg::LitNotLiteParse,
-        Msg::ModelMissingTitle,
-        Msg::ModelMissingBody,
-        Msg::ModelIncomplete,
-        Msg::InstallModel,
-        Msg::Installing,
-        Msg::InstallFailed,
-        Msg::Retry,
-        Msg::ErrDestinationMissing,
-        Msg::ErrSpawn,
-        Msg::ErrExit,
-        Msg::ErrMissingOutput,
-        Msg::ErrLitUnavailable,
-        Msg::InstallThreadFailed,
-        Msg::ErrorDetailsHeading,
-        Msg::SettingsTitle,
-        Msg::SetParallelism,
-        Msg::SetMaxFiles,
-        Msg::SetOcrLanguage,
-        Msg::SetTargetPages,
-        Msg::SetTargetPagesHint,
-        Msg::SetPassword,
-        Msg::SetPasswordHint,
-        Msg::SetLitPath,
-        Msg::SetLitPathAuto,
-        Msg::Browse,
-        Msg::SetLanguage,
-        Msg::EngineStatus,
-        Msg::ModelInstalled,
-        Msg::InvalidValue,
-        Msg::Close,
-        Msg::HelpTitle,
-        Msg::HelpFullGuide,
-        Msg::HelpHowTitle,
-        Msg::HelpHowBody,
-        Msg::HelpInstallTitle,
-        Msg::HelpInstallBody,
-        Msg::HelpFormatsTitle,
-        Msg::HelpFormatsBody,
-        Msg::HelpSettingsTitle,
-        Msg::HelpSettingsBody,
-        Msg::HelpTroubleTitle,
-        Msg::HelpTroubleBody,
-        Msg::TourDropZone,
-        Msg::TourFormat,
-        Msg::TourDestination,
-        Msg::TourMenu,
-        Msg::TourBack,
-        Msg::TourNext,
-        Msg::TourSkip,
-        Msg::TourFinish,
-    ];
+    macro_rules! catalogue_keys {
+        ($($key:ident),* $(,)?) => {
+            const ALL_MSGS: &[Msg] = &[$(Msg::$key),*];
+
+            fn every_key_is_listed(msg: Msg) {
+                match msg {
+                    $(Msg::$key)|* => {}
+                }
+            }
+        };
+    }
+
+    catalogue_keys!(
+        AppTitle,
+        FormatLabel,
+        DestinationLabel,
+        FormatMarkdown,
+        FormatText,
+        FormatJson,
+        DropTitle,
+        StateWaiting,
+        StateConverting,
+        StateDone,
+        StateFailed,
+        ShowDetails,
+        OpenFolder,
+        ClearFinished,
+        MenuSettings,
+        MenuHelp,
+        MenuDemo,
+        EngineChecking,
+        LitMissingTitle,
+        LitMissingBody,
+        LitNotLiteParse,
+        ModelMissingTitle,
+        ModelMissingBody,
+        ModelIncomplete,
+        InstallModel,
+        Installing,
+        InstallFailed,
+        Retry,
+        ErrDestinationMissing,
+        ErrSpawn,
+        ErrExit,
+        ErrMissingOutput,
+        ErrLitUnavailable,
+        InstallThreadFailed,
+        ErrorDetailsHeading,
+        SettingsTitle,
+        SetParallelism,
+        SetMaxFiles,
+        SetOcrLanguage,
+        SetTargetPages,
+        SetTargetPagesHint,
+        SetPassword,
+        SetPasswordHint,
+        SetLitPath,
+        SetLitPathAuto,
+        Browse,
+        SetLanguage,
+        EngineStatus,
+        ModelInstalled,
+        InvalidValue,
+        Close,
+        HelpTitle,
+        HelpFullGuide,
+        HelpHowTitle,
+        HelpHowBody,
+        HelpInstallTitle,
+        HelpInstallBody,
+        HelpFormatsTitle,
+        HelpFormatsBody,
+        HelpSettingsTitle,
+        HelpSettingsBody,
+        HelpTroubleTitle,
+        HelpTroubleBody,
+        TourDropZone,
+        TourFormat,
+        TourDestination,
+        TourMenu,
+        TourBack,
+        TourNext,
+        TourSkip,
+        TourFinish
+    );
 
     /// Keys whose text is legitimately the same in both languages.
     const SAME_IN_BOTH: &[Msg] = &[
@@ -637,6 +651,17 @@ mod tests {
     ];
 
     #[test]
+    fn all_msgs_lists_every_key_once_in_declaration_order() {
+        for (position, &msg) in ALL_MSGS.iter().enumerate() {
+            every_key_is_listed(msg);
+            assert_eq!(
+                msg as usize, position,
+                "{msg:?} is out of order or repeated"
+            );
+        }
+    }
+
+    #[test]
     fn no_message_is_empty_and_none_is_left_untranslated() {
         for &msg in ALL_MSGS {
             let (en, fr) = (t(Lang::En, msg), t(Lang::Fr, msg));
@@ -646,6 +671,22 @@ mod tests {
                 assert_ne!(en, fr, "{msg:?} is not translated");
             }
         }
+    }
+
+    #[test]
+    fn help_settings_body_separates_snapshotted_settings_from_live_ones() {
+        let en = t(Lang::En, Msg::HelpSettingsBody);
+        assert!(en.contains(
+            "Format, destination, OCR language, pages and password apply to the files you add \
+             afterwards."
+        ));
+        assert!(!en.contains("Changes apply to the files you add afterwards"));
+        let fr = t(Lang::Fr, Msg::HelpSettingsBody);
+        assert!(fr.contains(
+            "Le format, la destination, la langue de l'OCR, les pages et le mot de passe \
+             s'appliquent aux fichiers que vous ajoutez ensuite."
+        ));
+        assert!(!fr.contains("Les modifications s'appliquent"));
     }
 
     #[test]
