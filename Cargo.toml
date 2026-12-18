@@ -1,0 +1,57 @@
+[package]
+name = "ocria-nano-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+description = "Local desktop app converting PDF to Markdown, text or JSON with LlamaIndex OCRia-nano (LiteParse)"
+
+[lib]
+name = "ocria_nano_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ocria-nano-desktop"
+path = "src/main.rs"
+
+# Test-only stand-in for the `lit` CLI; built only with the `fake-lit` feature.
+[[bin]]
+name = "fake-lit"
+path = "src/bin/fake_lit.rs"
+required-features = ["fake-lit"]
+
+[features]
+# Enables the `fake-lit` test executable used by the integration tests; never shipped.
+fake-lit = []
+
+[dependencies]
+command-group = "5.0.1"
+directories = "6.0.0"
+eframe = "0.38.1"
+# Direct dependency only to turn on the bundled emoji fonts: egui 0.38 ships no glyph for the
+# ☰ ⏳ ✔ ✖ 📂 used on screen, and the system fonts do not provide emoji.
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
+env_logger = "0.11.13"
+log = "0.4.35"
+open = "5.4.5"
+rfd = "0.18.0"
+serde = { version = "1.0.230", features = ["derive"] }
+sys-locale = "0.3.2"
+thiserror = "2.0.21"
+toml = "1.2.3"
+which = "8.0.7"
+
+# Unix termination signals (SIGTERM, SIGINT, SIGHUP) become a normal window close, so that the
+# `lit` process groups are stopped (see `signals.rs`). Windows needs nothing: its Job Objects end
+# with the app.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.4.6"
+
+# Only for `EventLoopBuilderExtX11` (see `main.rs`); the version and features are those eframe
+# already uses, so no new crate is built.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
+
+[dev-dependencies]
+egui_kittest = "0.38.1"
+tempfile = "3.27.0"

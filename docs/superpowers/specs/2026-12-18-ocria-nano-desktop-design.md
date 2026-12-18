@@ -1,0 +1,386 @@
+# OCRia-nano Desktop — Design
+
+Date: 2026-12-18
+Status: approved scope, plan in docs/superpowers/plans/2026-12-18-ocria-nano-desktop.md
+
+## 1. Intent
+
+A small local desktop application, for **Windows and Ubuntu**, that turns PDF
+files into Markdown (or plain text, or JSON) using LlamaIndex's
+**OCRia-nano** model. OCRia-nano is an 8–32M-parameter OCR/layout pipeline
+that runs on a CPU; it only runs inside **LiteParse**, LlamaIndex's
+open-source local parser, which ships a `lit` command-line tool.
+
+The app is a friendly front end on top of `lit`: drop PDFs, pick where the
+results go, get the files. Everything stays on the user's machine.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+
+- Add one or many PDFs by drag and drop or through a file picker.
+- Choose the output format from a dropdown: **Markdown (default)**, Text, JSON.
+- Choose the destination folder for generated files.
+- Process files in **FIFO** order with **2 parallel conversions** by default.
+- Accept at most **10 PDFs at once** by default.
+- Parallelism and the file limit are adjustable in the settings.
+- One menu button (☰) gives access to Settings, Help and the demo tour.
+  Nothing else on the main screen.
+- A guided demo tour runs on first launch and can be replayed from the menu.
+- An in-app Help window.
+- Bilingual interface: English and French, following the system language,
+  switchable in the settings.
+- Bilingual documentation (README, user guide, technical guide) in English
+  and French, written for search engines and AI answer engines (SEO/GEO).
+- Runs on Windows 10/11 (x86_64) and Ubuntu 22.04+ (x86_64).
+
+**Non-goals**
+
+- Re-implementing OCRia-nano inference in Rust (approach C, rejected).
+- Embedding the `liteparse` crate (approach B, possible later swap).
+- Office formats (DOCX/XLSX/PPTX), images, URLs as input.
+- Previewing or editing the output.
+- macOS support (not prevented, not tested).
+- Installers (MSI/.deb). Release binaries only, for now.
+
+**Anti-goals** (would make it a failure even if it "works")
+
+- A cluttered screen: more than the drop zone, format dropdown, destination
+  picker, file list and the menu button.
+- A demo tour that needs `lit`, the model or the network to work.
+- Silently overwriting an existing file.
+- Sending any document or data over the network during conversion.
+- The UI freezing while conversions run.
+- Orphan `lit` processes left running after the app is closed.
+
+## 3. Constraints
+
+- Language: Rust (stable, 1.95 or later, edition 2024). Code and comments in English.
+- GUI: **egui / eframe** (decided by the user). Native file dialogs via `rfd`,
+  opened as children of the app window (in front of it, and modal where the
+  platform supports it).
+- Conversion engine: the external `lit` CLI (decided, approach A).
+- Process: TDD (red → green → refactor), DRY, KISS, `cargo fmt`,
+  `cargo clippy -- -D warnings`, CI on Ubuntu and Windows.
+- `lit` facts, verified by reading the LiteParse 2.26.0 source
+  (`src/main.rs`, `src/models.rs` of the `liteparse` crate):
+  - `lit` is a **native Rust binary** (`[[bin]] name = "lit"`), installed with
+    `cargo install liteparse`. npm and pip also ship a `lit` launcher.
+    `lit --help` starts with "OSS document parsing tool"; this is how the app
+    tells it apart from LLVM's unrelated `lit` test runner on Ubuntu.
+  - `lit parse <file> --format <markdown|text|json> -o <file>`: `-o` is one
+    output **file**; `lit` writes it once, at the end, with `std::fs::write`.
+    By default Markdown holds image placeholder links (`![](img_pN_K.png)`)
+    only; no image file is written unless `--extract-images` is passed (the app
+    never passes it), so `--image-mode off` (values `off`, `placeholder`,
+    `embed`) removes the links from the Markdown output. Text and JSON output
+    have no such links.
+  - `lit parse` stops after `--max-pages` pages, 1000 by default, without any
+    error: a 1,200-page PDF would end as Done with 1,000 pages.
+  - Flags used by the app: `--ocr-backend ocria-nano`, `--ocr-language <code>`,
+    `--max-pages 100000`, `--image-mode off` (Markdown output only),
+    `--target-pages "<ranges>"`, `--password=<pwd>` (one argument: a separate
+    value that starts with `-` is read as an option), `-q`.
+  - `lit models pull ocria-nano` downloads the model from `huggingface.co` and
+    ONNX Runtime from `github.com`/`api.nuget.org`; progress and a licence
+    notice go to stderr. `lit models list` prints
+    `ocria-nano@<version>  <size> MB  <dir>` (suffixed `(incomplete: pull again)`
+    when broken) or `No model packages installed ...`.
+  - `lit parse` never downloads a model, and lit disables ONNX Runtime
+    telemetry.
+- OCRia-nano model weights are licensed separately from LiteParse
+  (Open RAIL-M-based, commercial threshold reported around $2M). The app does
+  not ship the weights; `lit` downloads them. The README states this.
+
+## 4. Approaches
+
+| | Approach | Trade-off | Decision |
+|---|---|---|---|
+| **A** | Call the `lit` CLI as a child process | Simple, testable with a fake engine, follows LiteParse updates. Needs `lit` installed. | **Chosen** |
+| B | Link the `liteparse` crate | Single binary, but heavy native build (PDFium, ONNX Runtime, Tesseract) and unverified API. | Rejected for now; isolated behind a trait so it can replace A later. |
+| C | Run the ONNX models ourselves | Large effort, duplicates LiteParse. | Rejected |
+
+## 5. User experience
+
+```
+┌──────────────────────────────────────────────┐
+│  OCRia-nano                              [☰] │
+│                                              │
+│  Format [Markdown ▾]   Destination [📁 …/out]│
+│                                              │
+│  ┌ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┐  │
+│     ⇪  Drop PDFs here or click to browse      │
+│  │        up to 10 files at once         │   │
+│  └ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ┘  │
+│                                              │
+│  report.pdf      ✓ Done        report.md  📂 │
+│  invoice.pdf     ⟳ Converting…               │
+│  scan.pdf        ⏳ Waiting                   │
+│  broken.pdf      ✕ Failed  (details ▸)        │
+└──────────────────────────────────────────────┘
+```
+
+- **Drop zone**: dashed rounded rectangle, highlighted while files hover over
+  the window. Clicking it opens a multi-select PDF file picker.
+- **Format dropdown**: Markdown (default), Text, JSON. The choice applies to
+  files added afterwards and is remembered between sessions.
+- **Destination**: button showing the current folder; opens a folder picker.
+  Remembered between sessions. First launch default: the user's Documents
+  folder (falls back to the home folder).
+- **File list**: one row per file with its state: Waiting, Converting, Done
+  (with a button opening the containing folder), Failed (expandable error
+  text, from `lit`'s stderr). A "Clear finished" link appears when at least
+  one row is finished.
+- **Menu button (☰)**: a small popup menu with three entries:
+  *Settings* (§6), *Help* (§6a), *Show demo* (§6b).
+- **Conversions start immediately** when files are added. No "Start" button.
+- **Snapshot at add time.** Format, destination, OCR language, target pages
+  and password are captured into each job when it is added. Changing them
+  later only affects files added afterwards. Parallelism is the only setting
+  read live by the queue.
+- **When `lit` or the model is missing**: the drop zone is replaced by a short
+  message and an action ("Install the OCRia-nano model" runs
+  `lit models pull ocria-nano`; if `lit` itself is missing, the message
+  explains how to install it: `cargo install liteparse`, and links to the
+  LiteParse README).
+- **While the model installs**: the drop zone shows "Installing OCRia-nano…"
+  with the last progress line from `lit`'s stderr. No cancel button; the
+  pull is killed if the app closes. On success the drop zone comes back; on
+  failure the error text is shown with a "Retry" action.
+
+## 6. Settings
+
+| Setting | Default | Validation | Persisted |
+|---|---|---|---|
+| Output format | Markdown | enum | yes |
+| Destination folder | Documents dir | must exist & be a folder at conversion time | yes |
+| Parallel conversions | 2 | 1–16 | yes |
+| Max PDFs at once | 10 | 1–500 | yes |
+| OCR language | `eng` | non-empty, `[a-z_+]+` | yes |
+| Target pages | empty (= all) | `^\d+(-\d+)?(,\d+(-\d+)?)*$` or empty | yes |
+| PDF password | empty | free text | **no** (memory only) |
+| `lit` executable | empty (= find `lit` on `PATH`) | file exists if set | yes |
+| Language | system language if French, else English | `en` \| `fr` | yes |
+| Demo tour seen | `false` | bool | yes (not shown in the panel) |
+
+- Stored as TOML in the OS config dir (`directories` crate):
+  `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu,
+  `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows.
+- A missing or unreadable file loads defaults (logged, never crashes).
+  Out-of-range values are clamped to the valid range on load.
+- The settings panel also shows the engine status: `lit` found (version) or
+  not, model installed or not, with the "Install model" action.
+- Changing parallelism takes effect for the next job that starts; running
+  jobs are not interrupted.
+- An edit is saved when it ends (mouse released after a drag, field left,
+  Enter pressed; a tick box or the language list at once), not on every frame
+  of a drag or every keystroke.
+
+## 6a. Help
+
+A resizable window opened from the menu, in the current UI language, with
+short sections: *How it works*, *Installing lit and the OCRia-nano model*,
+*Output formats*, *Settings explained*, *Troubleshooting* (lit not found,
+model missing, password-protected PDF, conversion failed), and a link to the
+full online user guide in the same language. The help text is a condensed
+version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
+
+## 6b. Demo tour
+
+- Starts automatically on first launch (when `demo_tour_seen` is false) and
+  from *Show demo* in the menu.
+- Four steps. A dimmed overlay covers the window except the highlighted
+  element; a callout next to it shows one or two sentences and
+  *Back* / *Next* / *Skip* buttons, plus a step counter (`2 / 4`).
+  1. Drop zone: "Drop your PDFs here, or click to browse."
+  2. Format dropdown: "Choose Markdown, Text or JSON."
+  3. Destination: "Pick the folder where results are written."
+  4. Menu button: "Settings, help and this tour live here." During this step
+     the file list shows a **simulated** batch (three sample rows moving from
+     Waiting → Converting → Done on a timer). Nothing is spawned, no file is
+     read or written.
+- Finishing or skipping sets `demo_tour_seen = true` and saves the settings.
+  The simulated rows disappear when the tour ends and never mix with real
+  jobs. Real drops are ignored while the tour is open, and so is every
+  other action of the window, keyboard included: only the tour buttons act.
+- Works even when `lit` or the model is missing (the tour shows the normal
+  drop zone during its steps).
+
+## 6c. Languages
+
+- All user-facing strings live in one `i18n` module: a `Lang` enum
+  (`En`, `Fr`) and a `Msg` enum of keys, resolved by an exhaustive `match`,
+  so a missing translation is a compile error. Strings with values use small
+  formatting helpers (e.g. file counts).
+- Initial language: the OS locale (`sys-locale` crate) if it starts with
+  `fr`, else English. The user can switch in the settings; the change applies
+  immediately.
+- Errors coming from `lit` are shown as-is (English), under a translated
+  heading.
+
+## 7. Behaviour rules
+
+1. **Intake.** From dropped or picked paths: keep files whose extension is
+   `.pdf` (case-insensitive), ignore folders, drop duplicates (same canonical
+   path already waiting or running). Rejected items are reported in a short
+   transient notice ("2 files ignored: not PDFs").
+2. **Limit.** "At once" means *waiting + running* jobs. When adding would
+   exceed the limit, accept files in their given order up to the limit and
+   report how many were refused. Finished rows do not count.
+3. **Order.** Jobs start strictly in the order they were accepted (FIFO).
+4. **Concurrency.** At most `parallelism` `lit` processes at any time.
+5. **Output name.** `<destination>/<pdf stem>.<ext>` with `ext` = `md`,
+   `txt` or `json`. If the file exists, use `<stem> (1).<ext>`,
+   `<stem> (2).<ext>`, … Never overwrite. The name is reserved when the job
+   starts (on the job's own thread, never on the UI thread, in submission
+   order), so two parallel jobs never pick the same name.
+6. **Failure.** Non-zero exit, spawn error, or a missing output file marks
+   the job Failed with the stderr tail (last 20 lines). Other jobs continue.
+   A partially written output file of a failed job is deleted.
+7. **Exit.** Closing the window kills running `lit` processes and deletes
+   their partial outputs. Waiting jobs are dropped. On Unix, SIGTERM, SIGINT
+   and SIGHUP close the window the same way (a flag set by a `signal-hook`
+   thread and polled by the UI; see `src/signals.rs`).
+8. **Privacy.** Conversions never touch the network: the app makes no
+   network calls and always passes `--ocr-backend ocria-nano`, which works
+   offline once the model is installed. Conversions are blocked until
+   `lit models list` reports a complete `ocria-nano`. Only
+   `lit models pull` (explicit user action) downloads anything.
+9. **Process tree.** Every child (`lit parse`, `lit models pull`) is spawned
+   so that killing it kills its whole process tree (a pip/npm launcher may
+   start a second process): a process group on Linux, a Job Object on
+   Windows (e.g. the `command-group` crate). Normal close, cancellation and
+   the Unix termination signals above are guaranteed. A crash of the app
+   itself is best effort on Linux; on Windows the Job Object is created with
+   kill-on-close, so the children end with the app however it ended. A descendant
+   that still holds the child's output pipes after the child ended is killed too,
+   never left behind as an orphan.
+
+## 8. Architecture
+
+One Cargo package, a library crate plus a thin binary:
+
+```
+src/
+  main.rs          eframe bootstrap only
+  lib.rs
+  format.rs        OutputFormat: CLI value, file extension (labels live in i18n)
+  settings.rs      Settings struct, defaults, validation/clamping, TOML load/save
+  intake.rs        filter + dedupe + limit → (accepted, rejected)
+  output_path.rs   unique destination path resolution
+  engine/
+    mod.rs         Converter trait, ConversionRequest, ConversionError
+    lit.rs         LitConverter: builds args, spawns `lit`, maps errors
+    setup.rs       detect `lit`, check/pull the model
+  signals.rs       SIGTERM/SIGINT/SIGHUP (Unix) → flag polled by the UI
+  queue.rs         FIFO job queue + bounded worker pool, emits JobEvents
+  app_state.rs     UI-independent state: jobs, notices, reducers for events
+  i18n.rs          Lang, Msg, translations (EN/FR), locale detection
+  tour.rs          demo tour state machine + simulated job timeline (pure)
+  ui/
+    mod.rs         eframe::App impl, wires state ↔ widgets
+    drop_zone.rs
+    job_list.rs
+    settings_panel.rs
+    menu.rs        ☰ popup: Settings / Help / Show demo
+    help.rs        help window
+    tour_overlay.rs  dim overlay, highlight, callout
+docs/
+  user-guide.en.md   user-guide.fr.md
+  technical.en.md    technical.fr.md
+README.md            README.fr.md
+```
+
+Key seams:
+
+- `trait Converter: Send + Sync { fn convert(&self, req: &ConversionRequest, cancel: &CancelToken) -> Result<(), ConversionError>; }`
+  The queue only knows this trait. Tests use a fake converter (configurable
+  delay/result, records concurrency); production uses `LitConverter`.
+- `fn build_args(req: &ConversionRequest) -> Vec<OsString>` is pure and
+  unit-tested (the request already carries the job's snapshotted settings);
+  `LitConverter` only spawns and waits.
+- The queue runs on background threads and reports `JobEvent`s
+  (`Started`, `Succeeded{output}`, `Failed{message}`) through a channel;
+  the UI drains the channel each frame and calls `ctx.request_repaint()`
+  from the worker side so updates appear without user input.
+- `AppState` holds everything the screen shows and is updated by pure
+  functions, so UI behaviour is tested without a window.
+
+Dependencies (all permissive licences): `eframe`/`egui`, `rfd`, `serde`,
+`toml`, `directories`, `thiserror`, `log` + `env_logger`, `open` (reveal
+folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
+
+## 9. Testing strategy
+
+- **Unit (TDD, most of the code):** format, settings (defaults, clamping,
+  round-trip, corrupt file), intake, output_path, build_args, app_state
+  reducers.
+- **Queue:** fake converter proves FIFO start order, the concurrency cap,
+  failure isolation, cancellation, and live parallelism change.
+- **LitConverter integration:** a fake `lit` test executable (built by the
+  test suite, cross-platform, not shipped) that writes the output file, fails
+  on demand, or sleeps; checks exit codes, stderr capture, cancellation and
+  partial-file cleanup.
+- **Real `lit` (ignored by default):** `cargo test -- --ignored` runs one
+  conversion with a real `lit` + model when installed (the model download
+  hosts are not reachable from the design environment, so this runs on a
+  developer machine).
+- **Tour and i18n:** the tour state machine (next/back/skip/finish, seen
+  flag, simulated rows by elapsed time) and locale detection are unit-tested.
+  Translation completeness is guaranteed by the exhaustive `match`.
+- **UI:** `egui_kittest` smoke test that the main screen renders the drop
+  zone, dropdown, destination and menu button, and that the menu opens the
+  settings panel, the help window and the tour.
+- **CI (GitHub Actions):** matrix `ubuntu-latest` + `windows-latest`, with a
+  read-only token (`permissions: contents: read`): `cargo fmt --check`,
+  `cargo clippy --all-targets --all-features -- -D warnings`,
+  `cargo test --all-features`; release builds uploaded as artifacts (the
+  upload fails if the binary is missing). No GTK package is installed: `rfd`
+  uses the `xdg-desktop-portal` backend, with `zenity` as a runtime fallback.
+
+## 9b. Documentation deliverables
+
+Markdown, English and French, cross-linked at the top of each file
+(`English | Français`):
+
+| File | Content |
+|---|---|
+| `README.md` / `README.fr.md` | What it is, screenshot, features, install (`lit`, model, app), quick start, FAQ, licence notes |
+| `docs/user-guide.en.md` / `.fr.md` | Full user guide: install, first launch and tour, converting, formats, settings, troubleshooting, FAQ |
+| `docs/technical.en.md` / `.fr.md` | Architecture, module map, `lit` integration, queue design, i18n, build on Windows/Ubuntu, testing, CI, release, contributing |
+
+SEO/GEO rules for every page:
+- H1 and the first sentence define the tool plainly ("a free, local desktop
+  app that converts PDF to Markdown, text or JSON with LlamaIndex
+  OCRia-nano, on Windows and Ubuntu").
+- Question-shaped headings and a FAQ section with short, self-contained
+  answers (quotable by AI answer engines).
+- Fact tables (platforms, formats, defaults, licences), explicit names
+  (OCRia-nano, LiteParse, LlamaIndex, egui), no marketing fluff.
+- Descriptive link texts and image alt texts; one topic per section.
+- French pages are written natively, not machine-literal.
+
+## 10. Left to the builder
+
+- Exact visual styling (colours, spacing, icons), within the sketch in §5.
+- Internal module boundaries below the seams in §8.
+- How the fake `lit` test executable is built (e.g. a workspace test crate).
+- Logging detail.
+
+## 11. Calls made by the designer (not yet confirmed by the user)
+
+- (Superseded: UI is bilingual EN/FR, confirmed by the user.)
+- Demo tour = guided overlay + simulated conversion (confirmed by the user).
+- The single settings button became a ☰ menu (Settings, Help, Show demo).
+- "At once" limit counts waiting + running jobs (§7.2).
+- Auto-start on drop, no Start button.
+- Never overwrite: numbered suffix.
+- Password kept in memory only.
+- Closing the window kills running conversions, without a confirmation prompt.
+- All job settings are snapshotted at add time; parallelism is read live.
+- Recommended install path for `lit` is `cargo install liteparse`.
+- No per-file retry or per-file password in this version.
+- Long documents: the app always passes `--max-pages 100000`, because the
+  default of `lit` (1000) would silently truncate a longer PDF.
+- Markdown output: the app passes `--image-mode off`, because the placeholder
+  image links would point to files that are never written.
