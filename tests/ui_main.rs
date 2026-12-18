@@ -13,6 +13,7 @@ use ocria_nano_desktop::format::OutputFormat;
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::queue::{JobError, JobId};
 use ocria_nano_desktop::settings::Settings;
+use ocria_nano_desktop::theme::Palette;
 use ocria_nano_desktop::tour::{Tour, TourEvent};
 use ocria_nano_desktop::ui::{UiAction, UiModel, show};
 
@@ -435,7 +436,10 @@ fn dropped_files_become_an_add_files_action() {
     ])));
 }
 
-/// Whether the last frame painted a filled rectangle the size of the drop zone: its highlight.
+/// Whether the last frame filled the drop zone with its "active" colour: its highlight.
+///
+/// The idle zone has a fill of its own since the themes, so any fill no longer means "highlighted".
+/// The harness draws in egui's dark mode, hence the dark palette.
 fn drop_zone_highlighted(harness: &Harness<'static, Frame>) -> bool {
     let zone = harness
         .state()
@@ -446,7 +450,8 @@ fn drop_zone_highlighted(harness: &Harness<'static, Frame>) -> bool {
     harness.output().shapes.iter().any(|clipped| {
         matches!(
             &clipped.shape,
-            egui::Shape::Rect(rect) if rect.rect == zone && rect.fill != egui::Color32::TRANSPARENT
+            egui::Shape::Rect(rect)
+                if rect.rect == zone && rect.fill == Palette::DARK.drop_fill_active
         )
     })
 }

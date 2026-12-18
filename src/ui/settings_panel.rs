@@ -20,6 +20,7 @@ use crate::i18n::{Lang, Msg, lit_found, t};
 use crate::settings::{
     MAX_FILES_RANGE, PARALLELISM_RANGE, Settings, is_valid_ocr_language, is_valid_target_pages,
 };
+use crate::theme::ThemeChoice;
 
 /// What the settings window remembers between frames.
 #[derive(Debug, Default)]
@@ -157,6 +158,7 @@ fn show_fields(
             edit |= password_row(ui, lang, &mut settings.password);
             edit |= lit_path_row(ui, settings, actions);
             edit |= language_row(ui, &mut settings.language);
+            edit |= appearance_row(ui, lang, &mut settings.theme);
         });
     draft.unsaved |= edit.changed;
     let report = edit.finished && draft.unsaved;
@@ -296,6 +298,43 @@ fn language_row(ui: &mut Ui, language: &mut Lang) -> Edit {
     let changed = choice != *language;
     *language = choice;
     Edit::once(changed)
+}
+
+/// The colours of the window: light, dark or the system's, applied as soon as one is picked.
+fn appearance_row(ui: &mut Ui, lang: Lang, theme: &mut ThemeChoice) -> Edit {
+    let name = ui.label(t(lang, Msg::SetAppearance));
+    let mut choice = *theme;
+    ui.vertical(|ui| {
+        let combo = ComboBox::from_id_salt("appearance")
+            .selected_text(theme_name(lang, choice))
+            .show_ui(ui, |ui| {
+                for option in ThemeChoice::ALL {
+                    ui.selectable_value(&mut choice, option, theme_name(lang, option));
+                }
+            });
+        combo.response.labelled_by(name.id);
+        ui.add(Label::new(
+            RichText::new(t(lang, Msg::SetAppearanceHint))
+                .small()
+                .weak(),
+        ));
+    });
+    ui.end_row();
+    let changed = choice != *theme;
+    *theme = choice;
+    Edit::once(changed)
+}
+
+/// The translated name of a theme choice.
+fn theme_name(lang: Lang, choice: ThemeChoice) -> &'static str {
+    t(
+        lang,
+        match choice {
+            ThemeChoice::Light => Msg::ThemeLight,
+            ThemeChoice::Dark => Msg::ThemeDark,
+            ThemeChoice::System => Msg::ThemeSystem,
+        },
+    )
 }
 
 /// The status line of `lit` and of the model, with the install button when the model is not ready.

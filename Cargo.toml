@@ -23,6 +23,9 @@ required-features = ["fake-lit"]
 [features]
 # Enables the `fake-lit` test executable used by the integration tests; never shipped.
 fake-lit = []
+# Enables the opt-in generator of the documentation screenshots (`tests/screenshots.rs`); it
+# renders with wgpu, so it needs a GPU or a software Vulkan driver such as lavapipe.
+screenshots = ["egui_kittest/wgpu"]
 
 [dependencies]
 command-group = "5.0.1"
@@ -54,4 +57,6 @@ winit = { version = "0.30.13", default-features = false, features = ["x11"] }
 
 [dev-dependencies]
 egui_kittest = "0.38.1"
+# Writes the screenshots of `tests/screenshots.rs`; already built for egui's own use.
+png = "0.18.1"
 tempfile = "3.27.0"
