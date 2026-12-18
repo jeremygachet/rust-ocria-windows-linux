@@ -30,6 +30,7 @@ You drop one or more PDFs on the window, choose a format and a destination folde
 | Input | PDF files (`.pdf`, any letter case) |
 | Output formats | Markdown (`.md`, default), Text (`.txt`), JSON (`.json`) |
 | Conversion engine | `lit parse` from LiteParse, always with `--ocr-backend ocria-nano` |
+| Rust to build the app | 1.95 or later |
 | Parallel conversions | 2 by default, from 1 to 16 |
 | PDFs at once | 10 by default, from 1 to 500 |
 | OCR language | `eng` by default. OCRia-nano picks the script of each line itself, so the value has no effect for now. |
@@ -45,7 +46,7 @@ You drop one or more PDFs on the window, choose a format and a destination folde
 
 The app needs three things on your computer: `lit` from LiteParse, the OCRia-nano model, and the app itself.
 
-1. Install Rust with [rustup](https://rustup.rs) if you do not have it. On Windows, rustup also asks you to install the Microsoft C++ build tools.
+1. Install Rust 1.95 or later with [rustup](https://rustup.rs) if you do not have it; the current stable toolchain is recent enough. On Windows, rustup also asks you to install the Microsoft C++ build tools.
 2. Install LiteParse: `cargo install liteparse`. The [liteparse crate on crates.io](https://crates.io/crates/liteparse) is the source. Check it with `lit --help`: the first line must start with "OSS document parsing tool".
 3. Install the model, about 90 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal.
 4. Get the app. Either download the `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` artifact from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), or build it: `cargo install --path .` from a clone of this repository.
@@ -68,6 +69,14 @@ No. Conversions run on your computer through `lit`, always with `--ocr-backend o
 ### Can I convert several PDFs at once?
 
 Yes. You can add up to 10 PDFs at once; the limit is adjustable from 1 to 500 in the settings. Two conversions run in parallel by default (adjustable from 1 to 16), and the other files wait their turn in the order you added them.
+
+### Does OCRia-nano Desktop convert very long PDFs completely?
+
+Yes. The app tells `lit` to read up to 100,000 pages, because `lit` alone stops after 1,000, so a 1,200-page PDF is converted in full.
+
+### Does OCRia-nano Desktop extract the images of a PDF?
+
+No. LiteParse can mark where a figure sits with a placeholder link such as `![](img_p1_1.png)`, which points to an image file that it writes only on request. The app never asks for images, so for Markdown it passes `--image-mode off` and the file holds no image links. Text and JSON output never contain such links.
 
 ### Which output format should I choose?
 

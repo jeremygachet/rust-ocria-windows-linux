@@ -41,6 +41,12 @@ thiserror = "2.0.21"
 toml = "1.2.3"
 which = "8.0.7"
 
+# Unix termination signals (SIGTERM, SIGINT, SIGHUP) become a normal window close, so that the
+# `lit` process groups are stopped (see `signals.rs`). Windows needs nothing: its Job Objects end
+# with the app.
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.4.6"
+
 # Only for `EventLoopBuilderExtX11` (see `main.rs`); the version and features are those eframe
 # already uses, so no new crate is built.
 [target.'cfg(target_os = "linux")'.dependencies]

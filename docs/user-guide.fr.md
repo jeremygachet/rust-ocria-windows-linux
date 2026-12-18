@@ -9,7 +9,7 @@ OCRia-nano Desktop est une application de bureau gratuite et locale qui converti
 | Prérequis | Détails |
 |---|---|
 | Système d'exploitation | Windows 10 ou 11 (x86_64), ou Ubuntu 22.04 et suivantes (x86_64). macOS n'est pas testé. |
-| Chaîne d'outils Rust | Pour installer LiteParse avec `cargo`, et pour compiler l'application depuis les sources. |
+| Chaîne d'outils Rust | Rust 1.95 ou plus récent. Pour installer LiteParse avec `cargo`, et pour compiler l'application depuis les sources. |
 | LiteParse | Fournit la commande `lit`, qui réalise la conversion. |
 | Modèle OCRia-nano | Environ 90 Mo, téléchargés une fois avec `lit models pull ocria-nano`. |
 | Matériel | Un processeur suffit. OCRia-nano est un petit modèle de 8 à 32 millions de paramètres. |
@@ -18,7 +18,7 @@ OCRia-nano Desktop est une application de bureau gratuite et locale qui converti
 
 ### Installer Rust
 
-Suivez les instructions de [rustup.rs](https://rustup.rs). Sous Windows, rustup commence par vous demander d'installer les outils de compilation C++ de Microsoft ; acceptez.
+Suivez les instructions de [rustup.rs](https://rustup.rs). L'application demande Rust 1.95 ou plus récent ; la chaîne d'outils stable actuelle, que rustup installe, est assez récente. Sous Windows, rustup commence par vous demander d'installer les outils de compilation C++ de Microsoft ; acceptez.
 
 ### Installer LiteParse
 
@@ -63,22 +63,22 @@ Tant qu'un bandeau est affiché, l'application n'accepte aucun fichier. Les deux
 
 ### Que contient la visite guidée ?
 
-Au premier lancement, une visite en quatre étapes assombrit la fenêtre, à l'exception d'un élément mis en évidence, et affiche une courte bulle d'explication. Le compteur va de `1 / 4` à `4 / 4`. **Précédent** et **Suivant** passent d'une étape à l'autre, **Passer** ferme la visite, et **Terminer** remplace **Suivant** à la dernière étape.
+Au premier lancement, une visite guidée en quatre étapes assombrit la fenêtre, à l'exception d'un élément mis en évidence, et affiche une courte bulle d'explication. Le compteur va de `1 / 4` à `4 / 4`. **Précédent** et **Suivant** passent d'une étape à l'autre, **Passer** ferme la visite guidée, et **Terminer** remplace **Suivant** à la dernière étape.
 
 | Étape | Élément mis en évidence | Bulle |
 |---|---|---|
 | 1 | Zone de dépôt | Déposez vos PDF ici, ou cliquez pour les choisir. |
 | 2 | Liste des formats | Choisissez Markdown, Texte ou JSON. |
 | 3 | Bouton de destination | Choisissez le dossier où les résultats sont enregistrés. |
-| 4 | Bouton de menu (☰) | Les réglages, l'aide et cette visite se trouvent ici. |
+| 4 | Bouton de menu (☰) | Les réglages, l'aide et cette visite guidée se trouvent ici. |
 
-À l'étape 4, la liste des fichiers montre trois lignes d'exemple, `report.pdf`, `invoice.pdf` et `scan.pdf`, qui passent de « En attente » à « Conversion en cours… » puis à « Terminé » selon une minuterie qui repart toutes les cinq secondes. La visite est une simulation : elle ne lance aucun processus et ne lit ni n'écrit aucun fichier. Elle fonctionne même quand `lit` ou le modèle manque. Les dépôts réels sont ignorés tant qu'elle est ouverte.
+À l'étape 4, la liste des fichiers montre trois lignes d'exemple, `report.pdf`, `invoice.pdf` et `scan.pdf`, qui passent de « En attente » à « Conversion en cours… » puis à « Terminé » selon une minuterie qui repart toutes les cinq secondes. La visite guidée est une simulation : elle ne lance aucun processus et ne lit ni n'écrit aucun fichier. Elle fonctionne même quand `lit` ou le modèle manque. Tant qu'elle est ouverte, les dépôts réels sont ignorés et le reste de la fenêtre ne réagit plus, clavier compris : seuls les boutons de la visite guidée fonctionnent.
 
-Terminer ou passer la visite l'enregistre comme vue. Pour la revoir, ouvrez le menu (☰) et choisissez **Afficher la démo**.
+Terminer ou passer la visite guidée l'enregistre comme vue. Pour la revoir, ouvrez le menu (☰) et choisissez **Visite guidée**.
 
 ## Visite guidée et aide : comment les ouvrir ?
 
-Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrées : **Réglages**, **Aide** et **Afficher la démo**. **Afficher la démo** relance la visite guidée depuis sa première étape, que vous l'ayez déjà vue ou non. **Aide** ouvre une fenêtre redimensionnable, dans la langue de l'interface, avec cinq sections repliables : « Fonctionnement », « Installer LiteParse et le modèle », « Formats de sortie », « Les réglages en détail » et « Dépannage ». Ce texte est une version condensée de ce guide, intégrée à l'application : il fonctionne hors ligne. Le lien **Lire le guide d'utilisation complet**, en bas de la fenêtre, ouvre ce guide sur GitHub dans la même langue. Lancer la visite ferme les fenêtres Réglages et Aide, afin qu'elles ne masquent pas les éléments désignés.
+Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrées : **Réglages**, **Aide** et **Visite guidée**. **Visite guidée** relance la visite guidée depuis sa première étape, que vous l'ayez déjà vue ou non. **Aide** ouvre une fenêtre redimensionnable, dans la langue de l'interface, avec cinq sections repliables : « Fonctionnement », « Installer LiteParse et le modèle », « Formats de sortie », « Les réglages en détail » et « Dépannage ». Ce texte est une version condensée de ce guide, intégrée à l'application : il fonctionne hors ligne. Le lien **Lire le guide d'utilisation complet**, en bas de la fenêtre, ouvre ce guide sur GitHub dans la même langue. Lancer la visite guidée ferme les fenêtres Réglages et Aide, afin qu'elles ne masquent pas les éléments désignés.
 
 ## Comment convertir des PDF ?
 
@@ -87,7 +87,7 @@ Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrée
 3. **Ajoutez des PDF.** Glissez-les sur la fenêtre (sous Ubuntu, voir la remarque sous les étapes), ou cliquez sur la zone de dépôt (« Déposez vos PDF ici ou cliquez pour les choisir ») et sélectionnez des fichiers dans la boîte de dialogue (sélection multiple). La zone se met en surbrillance quand des fichiers survolent la fenêtre. La ligne sous la zone de dépôt indique combien de fichiers peuvent entrer, par exemple « jusqu'à 10 fichiers à la fois ».
 4. **Suivez la liste.** La conversion démarre aussitôt ; il n'y a pas de bouton de démarrage.
 
-Sous Ubuntu, la fenêtre s'ouvre via X11 (XWayland dans la session Wayland par défaut), car le dépôt de fichiers depuis le gestionnaire de fichiers ne fonctionne pas dans une fenêtre Wayland native. Vous n'avez rien à faire. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez alors sur la zone de dépôt.
+Sous Ubuntu, la fenêtre s'ouvre via X11 (XWayland dans la session Wayland par défaut), car le dépôt de fichiers depuis le gestionnaire de fichiers ne fonctionne pas dans une fenêtre Wayland native. Vous n'avez rien à faire. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez alors sur la zone de dépôt. Les sélecteurs de fichiers (PDF, dossier de destination, exécutable LiteParse) sont ceux du système : sous Ubuntu, ils passent par xdg-desktop-portal, avec `zenity` en secours quand aucun portail n'est disponible.
 
 Chaque fichier occupe une ligne :
 
@@ -98,7 +98,7 @@ Chaque fichier occupe une ligne :
 | Terminé | Le fichier de sortie est écrit. La ligne affiche son nom et un bouton 📂 dont l'infobulle indique **Ouvrir le dossier**. |
 | Échec | La conversion n'est pas allée au bout. **Détails** déplie la cause : un message traduit, le titre « Détails fournis par LiteParse » et les 20 dernières lignes écrites par `lit` sur sa sortie d'erreur, en anglais. |
 
-**Effacer les terminés** apparaît dès qu'au moins une ligne est terminée ou en échec, et supprime ces lignes.
+**Effacer les fichiers terminés** apparaît dès qu'au moins une ligne est terminée ou en échec, et supprime ces lignes.
 
 ### Dans quel ordre les fichiers sont-ils convertis ?
 
@@ -132,7 +132,7 @@ Les conversions en cours s'arrêtent, les fichiers de sortie incomplets sont sup
 
 ## Que puis-je modifier dans les réglages ?
 
-La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le menu (☰), puis **Réglages**. Le format de sortie et le dossier de destination se règlent sur l'écran principal. Les modifications sont enregistrées dès que vous les faites. Un champ de texte à la valeur invalide affiche « Valeur invalide » en rouge et conserve sa valeur précédente.
+La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le menu (☰), puis **Réglages**. Le format de sortie et le dossier de destination se règlent sur l'écran principal. Les modifications sont enregistrées dès que vous avez terminé : quand vous relâchez la souris après avoir fait glisser un nombre, quittez un champ ou appuyez sur Entrée. En attendant, la fenêtre affiche ce que vous saisissez. Une case à cocher ou la liste des langues s'enregistre aussitôt. Un champ de texte à la valeur invalide affiche « Valeur invalide » en rouge et conserve sa valeur précédente.
 
 | Réglage | Où | Valeur par défaut | Valeurs autorisées | Enregistré |
 |---|---|---|---|---|
@@ -145,7 +145,7 @@ La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le men
 | Mot de passe du PDF | Fenêtre Réglages | Vide | Tout texte | Non, en mémoire seulement |
 | Exécutable LiteParse | Fenêtre Réglages | Automatique (`PATH`) | Un fichier existant | Oui |
 | Langue | Fenêtre Réglages | Langue du système si c'est le français, sinon l'anglais | English, Français | Oui |
-| Visite guidée déjà vue | Définie à la fin de la visite | Non | Absent de la fenêtre | Oui |
+| Visite guidée déjà vue | Définie à la fin de la visite guidée | Non | Absent de la fenêtre | Oui |
 
 La fenêtre Réglages affiche aussi l'état du moteur, sous le titre « Moteur » : « LiteParse détecté (version 2.26.0) » et « Modèle OCRia-nano installé » quand tout va bien, sinon le même message et le même bouton que les bandeaux ci-dessus, bouton d'installation compris. Changer la langue modifie aussitôt les libellés de l'interface. Changer l'exécutable LiteParse déclenche une nouvelle vérification du moteur.
 
@@ -210,6 +210,14 @@ Non. OCRia-nano Desktop se limite à écrire les fichiers ; ouvrez-les avec le 
 ### Puis-je ne convertir que certaines pages d'un PDF ?
 
 Oui. Saisissez des plages dans **Pages à convertir** dans les réglages, par exemple `1-5,10`. Le réglage s'applique aux fichiers ajoutés ensuite. Laissez-le vide pour convertir toutes les pages.
+
+### OCRia-nano Desktop convertit-il entièrement les PDF très longs ?
+
+Oui. L'application demande à `lit` de lire jusqu'à 100 000 pages, alors que `lit` seul s'arrête après 1 000 pages : un PDF de 1 200 pages est converti en entier.
+
+### OCRia-nano Desktop extrait-il les images d'un PDF ?
+
+Non. LiteParse peut repérer l'emplacement d'une figure par un lien de substitution comme `![](img_p1_1.png)`, qui pointe vers un fichier image qu'il n'écrit que sur demande. L'application ne demande jamais d'images : pour le Markdown, elle transmet donc `--image-mode off` et le fichier ne contient aucun lien d'image. Les sorties texte et JSON n'en contiennent jamais.
 
 ### Quelles langues OCRia-nano Desktop sait-il lire ?
 

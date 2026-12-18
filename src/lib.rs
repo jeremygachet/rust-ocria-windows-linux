@@ -10,6 +10,7 @@ pub mod intake;
 pub mod output_path;
 pub mod queue;
 pub mod settings;
+pub mod signals;
 pub mod tour;
 pub mod ui;
 

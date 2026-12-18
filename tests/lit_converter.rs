@@ -46,6 +46,32 @@ fn converts_and_passes_unicode_paths() {
 }
 
 #[test]
+fn a_long_document_is_not_cut_at_the_default_page_limit_of_lit() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let lit = support::fake_lit_in(dir.path(), "");
+    let input = input_with(dir.path(), "long.pdf", "OK");
+    let output = dir.path().join("long.md");
+
+    LitConverter::new(lit)
+        .convert(&request(input, output.clone()), &CancelToken::new())
+        .expect("conversion succeeds");
+
+    // Fake lit writes the arguments it received, one per line.
+    let written = fs::read_to_string(&output).expect("output was written");
+    let lines: Vec<&str> = written.lines().collect();
+    let at = lines.iter().position(|line| *line == "--max-pages");
+    assert_eq!(
+        at.and_then(|i| lines.get(i + 1)),
+        Some(&"100000"),
+        "arguments seen by lit: {written}"
+    );
+    assert!(
+        lines.windows(2).any(|pair| pair == ["--image-mode", "off"]),
+        "arguments seen by lit: {written}"
+    );
+}
+
+#[test]
 fn password_starting_with_a_dash_reaches_lit_as_a_value() {
     let dir = tempfile::tempdir().expect("tempdir");
     let lit = support::fake_lit_in(dir.path(), "");

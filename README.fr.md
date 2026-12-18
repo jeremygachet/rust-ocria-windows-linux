@@ -30,9 +30,10 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 | Entrée | Fichiers PDF (`.pdf`, majuscules ou minuscules) |
 | Formats de sortie | Markdown (`.md`, par défaut), texte (`.txt`), JSON (`.json`) |
 | Moteur de conversion | `lit parse` de LiteParse, toujours avec `--ocr-backend ocria-nano` |
+| Rust pour compiler l'application | 1.95 ou plus récent |
 | Conversions en parallèle | 2 par défaut, de 1 à 16 |
 | PDF à la fois | 10 par défaut, de 1 à 500 |
-| Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
+| Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
 | Langues de l'interface | Français, anglais |
 | Boîte à outils graphique | [egui](https://github.com/emilk/egui) via eframe, en Rust |
 | Réseau | Aucun pendant la conversion ; seul le téléchargement du modèle, que vous déclenchez vous-même, utilise le réseau. |
@@ -45,7 +46,7 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 
 L'application a besoin de trois éléments sur votre ordinateur : `lit` de LiteParse, le modèle OCRia-nano et l'application elle-même.
 
-1. Installez Rust avec [rustup](https://rustup.rs) si ce n'est pas déjà fait. Sous Windows, rustup vous demande aussi d'installer les outils de compilation C++ de Microsoft.
+1. Installez Rust 1.95 ou plus récent avec [rustup](https://rustup.rs) si ce n'est pas déjà fait ; la chaîne d'outils stable actuelle est assez récente. Sous Windows, rustup vous demande aussi d'installer les outils de compilation C++ de Microsoft.
 2. Installez LiteParse avec `cargo install liteparse` ; le [crate liteparse sur crates.io](https://crates.io/crates/liteparse) fournit le programme `lit`. Vérifiez avec `lit --help` : la première ligne doit commencer par « OSS document parsing tool ».
 3. Installez le modèle, environ 90 Mo, une seule fois : cliquez sur **Installer le modèle OCRia-nano** dans l'application, ou lancez `lit models pull ocria-nano` dans un terminal.
 4. Procurez-vous l'application : téléchargez l'artefact `ocria-nano-desktop-ubuntu-latest` ou `ocria-nano-desktop-windows-latest` d'une exécution réussie du [workflow CI](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), ou compilez-la avec `cargo install --path .` depuis un clone de ce dépôt.
@@ -68,6 +69,14 @@ Non. OCRia-nano Desktop n'envoie aucun PDF dans le cloud : les conversions s'ex
 ### Peut-on convertir plusieurs PDF à la fois ?
 
 Oui. OCRia-nano Desktop accepte jusqu'à 10 PDF à la fois ; la limite se règle de 1 à 500 dans les réglages. Deux conversions tournent en parallèle par défaut (réglable de 1 à 16) ; les autres fichiers attendent leur tour, dans l'ordre où vous les avez ajoutés.
+
+### OCRia-nano Desktop convertit-il entièrement les PDF très longs ?
+
+Oui. L'application demande à `lit` de lire jusqu'à 100 000 pages, alors que `lit` seul s'arrête après 1 000 pages : un PDF de 1 200 pages est converti en entier.
+
+### OCRia-nano Desktop extrait-il les images d'un PDF ?
+
+Non. LiteParse peut repérer l'emplacement d'une figure par un lien de substitution comme `![](img_p1_1.png)`, qui pointe vers un fichier image qu'il n'écrit que sur demande. L'application ne demande jamais d'images : pour le Markdown, elle transmet donc `--image-mode off` et le fichier ne contient aucun lien d'image. Les sorties texte et JSON n'en contiennent jamais.
 
 ### Quel format de sortie choisir ?
 

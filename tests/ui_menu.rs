@@ -74,6 +74,33 @@ fn type_into(h: &mut Harness<'static, Frame>, field: &str, text: &str) {
     h.run();
 }
 
+/// How many times the settings window asked to save so far.
+fn reports(h: &Harness<'static, Frame>) -> usize {
+    actions_of(h)
+        .iter()
+        .filter(|action| **action == UiAction::SettingsChanged)
+        .count()
+}
+
+/// Moves the focus to the field called `other`, which ends the edit of the field left behind.
+fn leave_for(h: &mut Harness<'static, Frame>, other: &str) {
+    h.get_by_label(other).focus();
+    h.run();
+}
+
+/// Presses the mouse button on the middle of `field` and moves right by `by` points.
+fn drag_right(h: &mut Harness<'static, Frame>, field: &str, by: f32) -> egui::Pos2 {
+    let start = h.get_by_label(field).rect().center();
+    h.hover_at(start);
+    h.run();
+    h.drag_at(start);
+    h.run_steps(2);
+    let end = start + egui::vec2(by, 0.0);
+    h.hover_at(end);
+    h.run_steps(2);
+    end
+}
+
 #[test]
 fn the_menu_lists_settings_help_and_the_demo() {
     let mut h = harness(model(Lang::En));
@@ -140,7 +167,7 @@ fn the_menu_is_in_french_when_the_language_is_french() {
     let mut h = harness(model(Lang::Fr));
     h.run();
     open_menu(&mut h);
-    for entry in ["Réglages", "Aide", "Afficher la démo"] {
+    for entry in ["Réglages", "Aide", "Visite guidée"] {
         assert!(h.query_by_label(entry).is_some(), "{entry} missing");
     }
     assert!(h.query_by_label("Settings").is_none());
@@ -158,13 +185,137 @@ fn an_invalid_page_list_is_flagged_and_not_stored() {
 }
 
 #[test]
-fn a_valid_page_list_is_stored_and_reported() {
+fn a_valid_page_list_follows_the_typing_and_is_reported_when_the_field_is_left() {
     let mut h = harness(model_with_settings_open(Lang::En));
     h.run();
-    type_into(&mut h, "Pages to convert", "1-5,10");
+    type_into(&mut h, "Pages to convert", "1-5");
+    type_into(&mut h, "Pages to convert", ",10");
+    // The setting follows every keystroke, but nothing is written yet.
     assert_eq!(model_of(&h).settings.target_pages, "1-5,10");
     assert!(h.query_by_label("Invalid value").is_none());
-    assert!(actions_of(&h).contains(&UiAction::SettingsChanged));
+    assert_eq!(reports(&h), 0);
+
+    leave_for(&mut h, "PDF password");
+    assert_eq!(reports(&h), 1);
+    h.run_steps(3);
+    assert_eq!(reports(&h), 1, "the edit is reported once");
+}
+
+#[test]
+fn pressing_enter_reports_a_typed_value() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    type_into(&mut h, "Pages to convert", "1-5");
+    assert_eq!(reports(&h), 0);
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+
+    assert_eq!(model_of(&h).settings.target_pages, "1-5");
+    assert_eq!(reports(&h), 1);
+}
+
+#[test]
+fn leaving_a_field_after_a_valid_value_and_an_invalid_ending_reports_the_valid_value() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    type_into(&mut h, "Pages to convert", "1-5");
+    type_into(&mut h, "Pages to convert", ",");
+    assert!(h.query_by_label("Invalid value").is_some());
+    assert_eq!(reports(&h), 0);
+
+    leave_for(&mut h, "PDF password");
+
+    // The last valid text is what stays stored, so that is what gets saved.
+    assert_eq!(model_of(&h).settings.target_pages, "1-5");
+    assert_eq!(reports(&h), 1);
+    assert!(h.query_by_label("Invalid value").is_some());
+}
+
+#[test]
+fn an_invalid_entry_is_never_reported_even_when_the_field_is_left() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    type_into(&mut h, "Pages to convert", "1-");
+    leave_for(&mut h, "PDF password");
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(reports(&h), 0);
+    assert_eq!(model_of(&h).settings.target_pages, "");
+}
+
+#[test]
+fn leaving_a_field_that_was_not_edited_reports_nothing() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    h.get_by_label("Pages to convert").focus();
+    h.run();
+    leave_for(&mut h, "PDF password");
+    leave_for(&mut h, "OCR language");
+    assert_eq!(reports(&h), 0);
+}
+
+#[test]
+fn a_value_typed_right_before_closing_the_window_is_reported() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    type_into(&mut h, "Pages to convert", "1-5");
+    assert_eq!(reports(&h), 0);
+
+    h.get_by_label("Close").click();
+    h.run();
+
+    assert!(!model_of(&h).settings_open);
+    assert_eq!(model_of(&h).settings.target_pages, "1-5");
+    assert_eq!(reports(&h), 1);
+}
+
+#[test]
+fn dragging_a_count_is_reported_when_the_mouse_button_is_released() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+
+    let end = drag_right(&mut h, "Parallel conversions", 30.0);
+
+    // The number follows the mouse, but nothing is written while the button is down.
+    assert!(model_of(&h).settings.parallelism > 2);
+    assert_eq!(reports(&h), 0);
+
+    h.drop_at(end);
+    h.run_steps(2);
+    assert_eq!(reports(&h), 1);
+    h.run_steps(3);
+    assert_eq!(reports(&h), 1, "the edit is reported once");
+}
+
+#[test]
+fn a_typed_count_is_reported_when_the_field_is_left() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    h.get_by_label("Parallel conversions").click();
+    h.run();
+    h.get_by_label("Parallel conversions").type_text("5");
+    h.run();
+    assert_eq!(model_of(&h).settings.parallelism, 5);
+    assert_eq!(reports(&h), 0);
+
+    h.key_press(egui::Key::Enter);
+    h.run();
+
+    assert_eq!(model_of(&h).settings.parallelism, 5);
+    assert_eq!(reports(&h), 1);
+}
+
+#[test]
+fn clicking_into_a_count_and_out_again_reports_nothing() {
+    let mut h = harness(model_with_settings_open(Lang::En));
+    h.run();
+    h.get_by_label("Maximum PDFs at once").click();
+    h.run();
+    h.key_press(egui::Key::Enter);
+    h.run();
+    assert_eq!(model_of(&h).settings.max_files, 10);
+    assert_eq!(reports(&h), 0);
 }
 
 #[test]
@@ -229,7 +380,9 @@ fn the_password_is_kept_in_the_settings_and_hidden_on_screen() {
     h.run();
     type_into(&mut h, "PDF password", "s3cret");
     assert_eq!(model_of(&h).settings.password, "s3cret");
-    assert!(actions_of(&h).contains(&UiAction::SettingsChanged));
+    assert_eq!(reports(&h), 0);
+    leave_for(&mut h, "OCR language");
+    assert_eq!(reports(&h), 1);
     assert!(h.query_by_value("s3cret").is_none());
     assert!(h.query_by_label_contains("s3cret").is_none());
 }
@@ -300,7 +453,7 @@ fn switching_to_french_relabels_the_window_and_the_menu() {
     // "Réglages" is both the window title and the menu entry.
     assert_eq!(h.query_all_by_label("Réglages").count(), 2);
     assert!(h.query_by_label("Aide").is_some());
-    assert!(h.query_by_label("Afficher la démo").is_some());
+    assert!(h.query_by_label("Visite guidée").is_some());
     assert!(h.query_by_label("Help").is_none());
 }
 

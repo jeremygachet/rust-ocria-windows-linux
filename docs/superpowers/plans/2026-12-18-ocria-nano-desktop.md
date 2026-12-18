@@ -6,7 +6,7 @@
 
 **Architecture:** One Cargo package: a library crate holding all logic (pure modules + a process-spawning engine behind a `Converter` trait + a thread-per-job FIFO queue) and a thin eframe binary. The UI renders from an `AppState` and returns `UiAction`s, so behaviour is tested without a window; a feature-gated `fake-lit` binary stands in for `lit` in integration tests.
 
-**Tech Stack:** Rust stable (edition 2024), eframe/egui (latest), rfd, serde + toml, directories, sys-locale, thiserror, log + env_logger, open, which, command-group 5 (process tree kill; `process-wrap` is acceptable if command-group does not build), dev: tempfile, egui_kittest (same minor as egui).
+**Tech Stack:** Rust stable 1.95 or later (edition 2024), eframe/egui (latest), rfd, serde + toml, directories, sys-locale, thiserror, log + env_logger, open, which, command-group 5 (process tree kill; `process-wrap` is acceptable if command-group does not build), dev: tempfile, egui_kittest (same minor as egui).
 
 **Spec:** `docs/superpowers/specs/2026-12-18-ocria-nano-desktop-design.md` — read it before any task.
 
@@ -17,13 +17,13 @@
 - Every task: TDD (failing test first), `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features` green before commit.
 - Defaults: format Markdown; parallelism 2 (range 1–16); max files at once 10 (range 1–500); OCR language `eng` (`[a-z_+]+`); target pages empty or `^\d+(-\d+)?(,\d+(-\d+)?)*$`; password never persisted.
 - Settings file: `<config_dir>/ocria-nano-desktop/settings.toml`, where `<config_dir>` is `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). `ProjectDirs` is not used: on Windows it would insert an extra `config` folder.
-- `lit` arguments are always `parse <input> --format <markdown|text|json> -o <output> --ocr-backend ocria-nano --ocr-language <lang> [--target-pages <p>] [--password <pwd>] -q`, passed as `OsString`s (no shell, no string joining).
+- `lit` arguments are always `parse <input> --format <markdown|text|json> -o <output> --ocr-backend ocria-nano --ocr-language <lang> --max-pages 100000 [--image-mode off] [--target-pages <p>] [--password=<pwd>] -q`, passed as `OsString`s (no shell, no string joining). `--max-pages 100000` lifts the silent 1000-page default of `lit`; `--image-mode off` is passed for Markdown only (the placeholder image links would point to files that are never written).
 - `lit` is LiteParse iff `lit --help` stdout contains `OSS document parsing tool`.
 - Model is ready iff `lit models list` stdout has a line starting `ocria-nano@` that does not contain `(incomplete`.
 - Output extensions: `md`, `txt`, `json`. Never overwrite: `<stem>.<ext>`, then `<stem> (1).<ext>`, `<stem> (2).<ext>`…
 - Failure message keeps the last 20 stderr lines.
 - The app makes no network calls; only the user-triggered `lit models pull ocria-nano` downloads.
-- Every child process is spawned as a group (process group on Linux, Job Object on Windows) and killed as a group.
+- Every child process is spawned as a group (process group on Linux, Job Object with kill-on-close on Windows) and killed as a group. On Unix, SIGTERM, SIGINT and SIGHUP close the window like its close button, so that the groups are killed (`signal-hook`, `src/signals.rs`).
 - No `unwrap()`/`expect()` outside tests and `main.rs` bootstrap; no `unsafe`.
 
 ## Review Focus
@@ -32,7 +32,7 @@
 2. **Destination folder deleted or not a folder between adding and starting** → that job fails with `JobError::DestinationMissing`, the next jobs still run → test in Task 8.
 3. **Same file name from two folders in one batch** (`a/report.pdf`, `b/report.pdf`) running in parallel → `report.md` and `report (1).md`, never the same file → test in Task 8.
 4. **Hand-edited or corrupt `settings.toml`** (`parallelism = 0`, `max_files = 99999`, `language = "de"`, garbage bytes) → app starts with clamped values/defaults → tests in Task 4.
-5. **Window closed mid-conversion** → `lit` (and its children) killed within 2 s, partial output deleted, waiting jobs dropped → tests in Task 6 (cancel) and Task 8 (shutdown).
+5. **Window closed mid-conversion** (or SIGTERM, SIGINT or SIGHUP on Unix) → `lit` (and its children) killed within 2 s, partial output deleted, waiting jobs dropped → tests in Task 6 (cancel) and Task 8 (shutdown); the signals are covered by the hardening pass below.
 
 ## Execution & agents
 
@@ -72,8 +72,8 @@ fn library_exposes_version() {
 ```
 
 - [ ] **Step 2: Run** `cargo test` — Expected: FAIL (no package / `VERSION` missing).
-- [ ] **Step 3: Create the package.** `Cargo.toml`: edition 2024, `rust-version = "1.85"`, license `MIT OR Apache-2.0`, description "Local desktop app converting PDF to Markdown, text or JSON with LlamaIndex OCRia-nano (LiteParse)". Add all runtime and dev dependencies from Tech Stack now. `[features] fake-lit = []`. `[[bin]] name = "ocria-nano-desktop" path = "src/main.rs"`. `src/lib.rs`: `pub const VERSION: &str = env!("CARGO_PKG_VERSION");` with `#![forbid(unsafe_code)]`. `src/main.rs`: opens an empty eframe window titled "OCRia-nano" (replaced in Task 11); on Windows add `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`. `.gitignore`: `/target`. `.cargo/config.toml`: `[alias] t = "test --all-features"`.
-- [ ] **Step 4: CI** `.github/workflows/ci.yml`: on push and pull_request; matrix `ubuntu-latest`, `windows-latest`; steps: checkout, `dtolnay/rust-toolchain@stable` with rustfmt+clippy, `Swatinem/rust-cache@v2`, on Ubuntu `sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev`, then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, `cargo build --release`, upload `target/release/ocria-nano-desktop[.exe]` as artifact `ocria-nano-desktop-${{ matrix.os }}`.
+- [ ] **Step 3: Create the package.** `Cargo.toml`: edition 2024, `rust-version = "1.95"`, license `MIT OR Apache-2.0`, description "Local desktop app converting PDF to Markdown, text or JSON with LlamaIndex OCRia-nano (LiteParse)". Add all runtime and dev dependencies from Tech Stack now. `[features] fake-lit = []`. `[[bin]] name = "ocria-nano-desktop" path = "src/main.rs"`. `src/lib.rs`: `pub const VERSION: &str = env!("CARGO_PKG_VERSION");` with `#![forbid(unsafe_code)]`. `src/main.rs`: opens an empty eframe window titled "OCRia-nano" (replaced in Task 11); with `#![forbid(unsafe_code)]`, and on Windows `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]`. `.gitignore`: `/target`. `.cargo/config.toml`: `[alias] t = "test --all-features"`.
+- [ ] **Step 4: CI** `.github/workflows/ci.yml`: on push and pull_request; matrix `ubuntu-latest`, `windows-latest`; steps: checkout, `dtolnay/rust-toolchain@stable` with rustfmt+clippy, `Swatinem/rust-cache@v2`, on Ubuntu `sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev` (no GTK: `rfd` uses the xdg-portal backend), then `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features`, `cargo build --release`, upload `target/release/ocria-nano-desktop[.exe]` as artifact `ocria-nano-desktop-${{ matrix.os }}` with `if-no-files-found: error`. Top-level `permissions: contents: read`.
 - [ ] **Step 5: Run** `cargo t && cargo clippy --all-targets --all-features -- -D warnings && cargo fmt --check` — Expected: PASS, no warnings.
 - [ ] **Step 6: Commit** `git add -A && git commit -m "chore: scaffold crate, tooling and CI"`
 
@@ -369,11 +369,11 @@ impl Converter for LitConverter
 ```rust
 #[test] fn minimal_args() {
     let r = req("in.pdf", "out.md", OutputFormat::Markdown, None, None);
-    assert_eq!(build_args(&r), os(["parse","in.pdf","--format","markdown","-o","out.md","--ocr-backend","ocria-nano","--ocr-language","eng","-q"]));
+    assert_eq!(build_args(&r), os(["parse","in.pdf","--format","markdown","-o","out.md","--ocr-backend","ocria-nano","--ocr-language","eng","--max-pages","100000","--image-mode","off","-q"]));
 }
 #[test] fn optional_args_in_order() {
     let r = req("in.pdf", "out.json", OutputFormat::Json, Some("1-5,10"), Some("p@ss word"));
-    assert_eq!(build_args(&r)[9..], os(["eng","--target-pages","1-5,10","--password","p@ss word","-q"])[..]);
+    assert_eq!(build_args(&r)[9..], os(["eng","--max-pages","100000","--target-pages","1-5,10","--password=p@ss word","-q"])[..]);
 }
 #[test] fn empty_optionals_are_omitted() { /* Some("") for both → same as minimal */ }
 #[test] fn cancel_token_is_shared() { let a = CancelToken::new(); let b = a.clone(); b.cancel(); assert!(a.is_cancelled()); }
@@ -658,7 +658,7 @@ impl eframe::App for OcriaApp   // update(): drain events → state.apply; actio
   - H1 + first sentence define the tool: EN "OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, text or JSON with LlamaIndex OCRia-nano, on Windows and Ubuntu." FR "OCRia-nano Desktop est une application de bureau gratuite et locale qui convertit des PDF en Markdown, texte ou JSON avec OCRia-nano de LlamaIndex, sous Windows et Ubuntu."
   - README: features list, fact table (platforms, formats, defaults, licences: app `MIT OR Apache-2.0`, LiteParse Apache-2.0, OCRia-nano weights separate Open RAIL-M-based licence — check the model card), install (Rust → `cargo install liteparse` → `lit models pull ocria-nano` or in-app button → app binary from CI artifacts or `cargo install --path .`), quick start, FAQ with ≥ 6 question headings (e.g. "Does OCRia-nano Desktop send my PDFs to the cloud?", "Can I convert several PDFs at once?", "Which output format should I choose?", "Why does the app say `lit` is not LiteParse?", "Is OCRia-nano free for commercial use?", "How do I convert a password-protected PDF?"), links to both guides.
   - User guide: install, first launch and the tour, converting, formats, settings table (spec §6), troubleshooting, FAQ; note that the password is passed to `lit` on its command line (visible to other local users' process lists).
-  - Technical guide: architecture diagram (ASCII or Mermaid), module map, `lit` integration and verified flags, queue design (thread per job, reservation set), i18n design, building on Windows/Ubuntu (Ubuntu apt packages from Task 1), testing (`cargo t`, fake-lit, `--ignored` real-lit test), CI, release, contributing (TDD, fmt, clippy).
+  - Technical guide: architecture diagram (ASCII or Mermaid), module map, `lit` integration and verified flags, queue design (thread per job, reservation set), i18n design, building on Windows/Ubuntu (Ubuntu apt packages from Task 1), testing (`cargo t`, fake-lit, the real-lit test with `cargo test -- --ignored`), CI, release, contributing (TDD, fmt, clippy).
   - No marketing fluff, descriptive link texts, French written natively.
 
 - [ ] **Step 1: Writer agent** drafts the six files, applying the `unslop` skill to English text.
@@ -675,8 +675,21 @@ impl eframe::App for OcriaApp   // update(): drain events → state.apply; actio
 - Create: `tests/real_lit.rs`, `tests/fixtures/sample.pdf`
 
 - [ ] **Step 1: Write** `tests/real_lit.rs` with one `#[ignore]` test: if `resolve_lit(None)` finds LiteParse with the model installed, convert `tests/fixtures/sample.pdf` (a minimal hand-written one-page PDF whose text object draws "Hello OCRia" in Helvetica, committed as a fixture) to Markdown and assert the output contains `Hello`; otherwise print the reason and return.
-- [ ] **Step 2: Run** `cargo t -- --include-ignored` locally — Expected: PASS (the real-lit test skips when `lit` is absent, as in this environment; record that in the PR).
+- [ ] **Step 2: Run** `cargo test -- --ignored` locally — Expected: PASS (the real-lit test skips when `lit` is absent, as in this environment; record that in the PR).
 - [ ] **Step 3: Run** `cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo t && cargo build --release` — Expected: all PASS.
 - [ ] **Step 4: Push** and confirm CI is green on `ubuntu-latest` and `windows-latest`.
 - [ ] **Step 5: Whole-branch review** by a fresh reviewer agent against the spec (all §2 goals, §7 rules, Review Focus items); fix findings TDD-style.
 - [ ] **Step 6: Commit** `test: optional end-to-end test with real LiteParse`
+
+---
+
+### Hardening pass (after Task 15)
+
+Small fixes found by the final review, each test-first where it changes behaviour:
+
+- `#![forbid(unsafe_code)]` also in `src/main.rs` (the X11 hook needs no `unsafe`).
+- CI: top-level `permissions: contents: read`, `if-no-files-found: error` on both uploads, and no `libgtk-3-dev` (`rfd` 0.18 uses the xdg-portal backend with a `zenity` runtime fallback; `Cargo.lock` has no GTK crate).
+- Termination signals (Unix only): `src/signals.rs` turns SIGTERM, SIGINT and SIGHUP into a flag (`signal-hook`, no `unsafe`) plus a `request_repaint()`; `OcriaApp::update` sends `ViewportCommand::Close`, so `on_exit` runs `queue.shutdown()`. Windows needs nothing: its Job Objects are created with kill-on-close.
+- `lit parse` always gets `--max-pages 100000` (its default of 1000 pages truncated longer PDFs without any error).
+- Markdown output gets `--image-mode off`: the default placeholder links (`![](img_p1_1.png)`) point to files that are never written. Text and JSON get no such flag.
+- Documentation: minimum Rust version 1.95 stated wherever a version appears, one real-lit test command everywhere (`cargo test -- --ignored`), FAQ entries for long PDFs and images (EN and FR), the Ubuntu file pickers note.

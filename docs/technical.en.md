@@ -53,10 +53,11 @@ Three seams keep the pieces testable:
 
 | Path | Role |
 |---|---|
-| `src/main.rs` | eframe bootstrap: logger, window size, X11 preference on Linux, `run_native` |
+| `src/main.rs` | eframe bootstrap: logger, window size, X11 preference on Linux, `run_native`; declares `#![forbid(unsafe_code)]` |
 | `src/lib.rs` | Module declarations, `#![forbid(unsafe_code)]`, crate version |
 | `src/format.rs` | `OutputFormat`: command-line value and file extension |
 | `src/settings.rs` | `Settings`, defaults, clamping, TOML load and save |
+| `src/signals.rs` | `TerminationRequest` flag and `watch`: SIGTERM, SIGINT and SIGHUP (Unix) |
 | `src/intake.rs` | Filter, deduplicate and limit dropped paths |
 | `src/output_path.rs` | Collision-free output path |
 | `src/engine/mod.rs` | `Converter` trait, `ConversionRequest`, `ConversionError`, `CancelToken` |
@@ -77,8 +78,8 @@ The app never builds a shell command. `build_args` returns a list of `OsString` 
 
 ```
 lit parse <input> --format <markdown|text|json> -o <output>
-    --ocr-backend ocria-nano --ocr-language <lang>
-    [--target-pages <pages>] [--password=<password>] -q
+    --ocr-backend ocria-nano --ocr-language <lang> --max-pages 100000
+    [--image-mode off] [--target-pages <pages>] [--password=<password>] -q
 ```
 
 | Flag | Meaning |
@@ -87,11 +88,13 @@ lit parse <input> --format <markdown|text|json> -o <output>
 | `-o <file>` | One output file. `lit` writes it once, at the end. |
 | `--ocr-backend ocria-nano` | Always passed, so conversions work offline once the model is installed |
 | `--ocr-language` | Setting `ocr_language`, `eng` by default. LiteParse 2.26.0 ignores it with the OCRia-nano backend, which picks the script of each line itself. |
+| `--max-pages 100000` | Always passed. `lit parse` stops after 1000 pages by default and says nothing about the pages it dropped, so a longer PDF would end as Done with 1000 pages. 100000 is far above any real document. |
+| `--image-mode off` | Passed only for Markdown. By default `lit` writes placeholder links such as `![](img_p1_1.png)` to image files that it creates only with `--extract-images`, so they would be broken links. Text and JSON output carry no such links, and do not get the flag. |
 | `--target-pages` | Passed only when the setting is not empty |
 | `--password=<value>` | Passed only when a password is set, as one `--password=<value>` argument: `lit`'s parser reads a separate value that starts with `-` as an unknown option |
 | `-q` | Quiet |
 
-The app never passes `--extract-images`, so `lit` writes the single output file and nothing else. These flags were checked against the LiteParse 2.26.0 source (`src/main.rs` and `src/models.rs` of the `liteparse` crate).
+The app never passes `--extract-images`, so `lit` writes the single output file and nothing else; the app extracts no images. These flags, and the values `off`, `placeholder` and `embed` of `--image-mode`, were checked against the LiteParse 2.26.0 source (`src/main.rs`, `src/models.rs` and `src/markdown_layout/classify.rs` of the `liteparse` crate).
 
 ### How does the app recognise LiteParse and the model?
 
@@ -114,7 +117,19 @@ The runner redirects stdin to null, reads stdout and stderr on two threads, keep
 | Non-zero exit | Delete the output file, `Failed { code, stderr_tail }` |
 | Exit 0 but no output file | `MissingOutput` |
 
-Closing the window and cancelling are guaranteed to clean up; if the app itself crashes, cleanup is best effort.
+Closing the window and cancelling are guaranteed to clean up. So are the termination signals on Unix, as described next. If the app itself crashes, cleanup is best effort on Linux, while Windows still ends the children.
+
+### What happens when the app receives SIGTERM, SIGINT or SIGHUP?
+
+Only a normal window close runs `OcriaApp::on_exit`, which calls `queue.shutdown()` and kills the process groups. A signal left to its default action would end the app at once and leave a running `lit` behind, so on Unix the app turns these three signals into a normal close:
+
+1. `OcriaApp::new` calls `signals::watch`. It registers SIGTERM, SIGINT and SIGHUP with the `signal-hook` crate, which offers a safe API (this crate stays free of `unsafe`).
+2. A background thread, started by `watch`, wakes up on each signal. It sets the shared `TerminationRequest` flag and calls `ctx.request_repaint()`, because an idle window draws no frame that could notice the flag.
+3. `OcriaApp::update` reads the flag on each frame and sends `ViewportCommand::Close`. eframe then closes the window and calls `on_exit`, exactly as for the close button.
+
+`signal-hook` is a `cfg(unix)` dependency. A signal that cannot be caught, such as SIGKILL, still leaves a running `lit` behind on Linux; it ends by itself when its conversion ends.
+
+On Windows a GUI app receives no such signals. Instead `spawn_group` creates each Job Object with `kill_on_drop(true)`, which sets `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when the app process ends, however it ends (a crash, or the Task Manager killing it), Windows closes the job handle and ends every process in the job.
 
 ## How does the queue work?
 
@@ -152,26 +167,36 @@ let (en, fr) = match msg { /* every Msg variant */ };
 match lang { Lang::En => en, Lang::Fr => fr }
 ```
 
-A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading.
+A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading. The app's own errors have a message of their own: `ConversionError::LitUnavailable` (no `lit` known when a job starts) is translated by the job list, and so is the failure to start the download thread.
 
 ## How are settings stored?
 
 `Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored. Saving writes `settings.toml.tmp` next to the file and renames it over `settings.toml`, so a crash in the middle of a save cannot leave a truncated file (which would load as the defaults).
 
+The settings window reports `UiAction::SettingsChanged` when an edit ends, not on every frame of a drag or every keystroke: when the mouse button is released, when a field loses the focus or Enter is pressed, and at once for a tick box or the language list. A valid text typed before an invalid ending is saved when the field is left. `OcriaApp` then writes the file, passes the new parallelism to the queue and checks `lit` again if its path changed.
+
+## How do the file dialogs open?
+
+The native dialogs of `rfd` block until they close, so each one runs on a thread of its own and answers through the channel of `OcriaApp`; one dialog is open at a time. `eframe::App::ui` receives the window as `eframe::Frame` and builds an empty `rfd::FileDialog` with `set_parent(&frame)` on every frame; each picker starts from a copy of it, so the dialog is a child of the app window: it opens in front of it and, where the platform has modal dialogs, blocks the window while it is open. `rfd` implements `Send` for `FileDialog`, so the crate needs no `unsafe`. `rfd` uses the parent on Windows and macOS and, on Linux, through the XDG desktop portal (the app asks for X11 when `DISPLAY` is set, so the handle is an X11 window).
+
 ## How does the demo tour work?
 
 `src/tour.rs` is pure. `Tour` steps through four `TourStep` values (drop zone, format, destination, menu) with `Next`, `Back` and `Skip`. `simulated_states(elapsed)` returns the state of the three sample rows within a 5000 ms cycle. The overlay in `src/ui/tour_overlay.rs` only draws; it needs no process, file or network.
 
+The overlay swallows the pointer only, so Tab and Enter could still activate the widgets under it. `OcriaApp::dispatch` therefore ignores every `UiAction` except `Tour(..)` and `StartTour` while the tour is open, and `add_files` refuses real files for the same reason.
+
 ## How do I build the app?
 
-You need a Rust stable toolchain with edition 2024 support; `Cargo.toml` sets the minimum version in `rust-version`.
+You need Rust 1.95 or later (the stable toolchain, edition 2024); `Cargo.toml` sets this minimum in `rust-version`.
 
-**Ubuntu 22.04 and later.** Install the system libraries used by egui and the file dialogs:
+**Ubuntu 22.04 and later.** Install the system libraries that the CI installs for egui's keyboard and X11 support:
 
 ```
 sudo apt-get update
-sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
+
+No GTK package is needed, see "Why does the Ubuntu build need no GTK package?" below.
 
 **Windows 10 and 11.** Install Rust with rustup and accept the Microsoft C++ build tools it asks for.
 
@@ -193,12 +218,13 @@ The repository defines a Cargo alias in `.cargo/config.toml`: `cargo t` runs `ca
 |---|---|
 | Unit tests | Format, settings, intake, output paths, `build_args`, `AppState` reducers, i18n, tour |
 | Queue tests | A fake `Converter` proves FIFO start order, the parallelism cap, failure isolation, name reservation (also after a failure), cancellation, live parallelism changes, that starting a job runs on the job thread, and that `shutdown` waits for the last `notify` of every thread |
-| `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the last 20 stderr lines, missing output, spawn errors, cancellation in under 2 seconds and that a cancellation kills a grandchild process too |
+| `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the arguments `lit` receives, the last 20 stderr lines, missing output, spawn errors, cancellation in under 2 seconds and that a cancellation kills a grandchild process too |
 | Setup tests | Detection of `lit`, an imitation of LLVM's `lit`, model states and the pull |
 | UI tests | `egui_kittest` renders `show` from a `UiModel` and checks widgets, banner, menu, settings, help and tour; `ui_app.rs` also drives `OcriaApp` end to end with `fake-lit` |
+| Signal test | `tests/termination_signal.rs` raises SIGTERM, SIGINT and SIGHUP inside its own process and checks that the flag is set and the UI is woken (Unix only); a frame test in `src/ui/app.rs` checks that the flag sends `ViewportCommand::Close` |
 | Real `lit` | One test marked `#[ignore]` converts a sample PDF with a real `lit` and model when installed; it skips itself otherwise |
 
-`fake-lit` is built from `src/bin/fake_lit.rs` and is never shipped. `tests/support/mod.rs` copies it into a temporary folder as `lit`, next to a `fake_lit.conf` file that selects its behaviour. To run the real conversion test on a machine that has `lit` and the model: `cargo t -- --ignored`.
+`fake-lit` is built from `src/bin/fake_lit.rs` and is never shipped. `tests/support/mod.rs` copies it into a temporary folder as `lit`, next to a `fake_lit.conf` file that selects its behaviour. To run the real conversion test on a machine that has `lit` and the model: `cargo test -- --ignored`.
 
 Queue tests depend on timing. After changing `src/queue.rs`, run them several times in a row (Unix shell):
 
@@ -215,7 +241,7 @@ for i in 1 2 3 4 5; do cargo t queue || break; done
 3. `cargo test --all-features`
 4. `cargo build --release`
 
-The release binary is uploaded as the artifact `ocria-nano-desktop-<os>`.
+The release binary is uploaded as the artifact `ocria-nano-desktop-<os>`, and the upload fails if the file is missing (`if-no-files-found: error`). The workflow asks only for read access to the repository (`permissions: contents: read`).
 
 ## How do I make a release?
 
@@ -225,7 +251,7 @@ There is no release automation yet. Binaries are the artifacts of a CI run on th
 
 - Write tests first: see the failing test fail for the right reason, then make it pass with the smallest change.
 - Before each commit run `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features`. All three must pass without warnings.
-- Do not use `unwrap()` or `expect()` outside tests and the bootstrap in `main.rs`, and do not write `unsafe` code; the library declares `#![forbid(unsafe_code)]`.
+- Do not use `unwrap()` or `expect()` outside tests and the bootstrap in `main.rs`, and do not write `unsafe` code; the library and the binary both declare `#![forbid(unsafe_code)]`.
 - Write code, comments and commit messages in English. Every user-facing string goes through `i18n` with both an English and a French text.
 - Do not skip or weaken a test to make a build pass.
 - Update the English and the French documentation together when behaviour changes.
@@ -251,3 +277,7 @@ winit 0.30 reports dropped files on its X11 backend only; its Wayland backend ha
 ### Why are the child processes started as groups?
 
 A launcher script of `lit` can start another process. Killing only the launcher would leave the real parser running after the app closed. A process group on Linux and a Job Object on Windows make the kill reach the whole tree.
+
+### Why does the Ubuntu build need no GTK package?
+
+The file dialogs come from `rfd` 0.18 with its default backend, `xdg-portal`. At run time it asks `xdg-desktop-portal` for the pickers over D-Bus (it loads `libdbus` itself) and uses `zenity` instead if the portal is not available. Only the optional `gtk3` backend would link GTK, and `Cargo.lock` holds no `gtk` crate. The release binary links nothing but the C library; the windowing, OpenGL and font libraries are loaded at run time. That is why the CI list holds no `libgtk-3-dev`.
