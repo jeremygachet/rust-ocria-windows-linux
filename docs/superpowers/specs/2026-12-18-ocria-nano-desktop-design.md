@@ -24,7 +24,14 @@ results go, get the files. Everything stays on the user's machine.
 - Process files in **FIFO** order with **2 parallel conversions** by default.
 - Accept at most **10 PDFs at once** by default.
 - Parallelism and the file limit are adjustable in the settings.
-- One button opens the settings. Nothing else on the main screen.
+- One menu button (☰) gives access to Settings, Help and the demo tour.
+  Nothing else on the main screen.
+- A guided demo tour runs on first launch and can be replayed from the menu.
+- An in-app Help window.
+- Bilingual interface: English and French, following the system language,
+  switchable in the settings.
+- Bilingual documentation (README, user guide, technical guide) in English
+  and French, written for search engines and AI answer engines (SEO/GEO).
 - Runs on Windows 10/11 (x86_64) and Ubuntu 22.04+ (x86_64).
 
 **Non-goals**
@@ -39,7 +46,8 @@ results go, get the files. Everything stays on the user's machine.
 **Anti-goals** (would make it a failure even if it "works")
 
 - A cluttered screen: more than the drop zone, format dropdown, destination
-  picker, file list and the settings button.
+  picker, file list and the menu button.
+- A demo tour that needs `lit`, the model or the network to work.
 - Silently overwriting an existing file.
 - Sending any document or data over the network during conversion.
 - The UI freezing while conversions run.
@@ -87,7 +95,7 @@ results go, get the files. Everything stays on the user's machine.
 
 ```
 ┌──────────────────────────────────────────────┐
-│  OCRia-nano                              [⚙] │
+│  OCRia-nano                              [☰] │
 │                                              │
 │  Format [Markdown ▾]   Destination [📁 …/out]│
 │                                              │
@@ -114,7 +122,8 @@ results go, get the files. Everything stays on the user's machine.
   (with a button opening the containing folder), Failed (expandable error
   text, from `lit`'s stderr). A "Clear finished" link appears when at least
   one row is finished.
-- **Settings button (⚙)**: opens the settings panel (§6).
+- **Menu button (☰)**: a small popup menu with three entries:
+  *Settings* (§6), *Help* (§6a), *Show demo* (§6b).
 - **Conversions start immediately** when files are added. No "Start" button.
 - **Snapshot at add time.** Format, destination, OCR language, target pages
   and password are captured into each job when it is added. Changing them
@@ -142,6 +151,8 @@ results go, get the files. Everything stays on the user's machine.
 | Target pages | empty (= all) | `^\d+(-\d+)?(,\d+(-\d+)?)*$` or empty | yes |
 | PDF password | empty | free text | **no** (memory only) |
 | `lit` executable | empty (= find `lit` on `PATH`) | file exists if set | yes |
+| Language | system language if French, else English | `en` \| `fr` | yes |
+| Demo tour seen | `false` | bool | yes (not shown in the panel) |
 
 - Stored as TOML in the OS config dir (`directories` crate):
   `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu,
@@ -152,6 +163,47 @@ results go, get the files. Everything stays on the user's machine.
   not, model installed or not, with the "Install model" action.
 - Changing parallelism takes effect for the next job that starts; running
   jobs are not interrupted.
+
+## 6a. Help
+
+A resizable window opened from the menu, in the current UI language, with
+short sections: *How it works*, *Installing lit and the OCRia-nano model*,
+*Output formats*, *Settings explained*, *Troubleshooting* (lit not found,
+model missing, password-protected PDF, conversion failed), and a link to the
+full online user guide in the same language. The help text is a condensed
+version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
+
+## 6b. Demo tour
+
+- Starts automatically on first launch (when `demo_tour_seen` is false) and
+  from *Show demo* in the menu.
+- Four steps. A dimmed overlay covers the window except the highlighted
+  element; a callout next to it shows one or two sentences and
+  *Back* / *Next* / *Skip* buttons, plus a step counter (`2 / 4`).
+  1. Drop zone: "Drop your PDFs here, or click to browse."
+  2. Format dropdown: "Choose Markdown, Text or JSON."
+  3. Destination: "Pick the folder where results are written."
+  4. Menu button: "Settings, help and this tour live here." During this step
+     the file list shows a **simulated** batch (three sample rows moving from
+     Waiting → Converting → Done on a timer). Nothing is spawned, no file is
+     read or written.
+- Finishing or skipping sets `demo_tour_seen = true` and saves the settings.
+  The simulated rows disappear when the tour ends and never mix with real
+  jobs. Real drops are ignored while the tour is open.
+- Works even when `lit` or the model is missing (the tour shows the normal
+  drop zone during its steps).
+
+## 6c. Languages
+
+- All user-facing strings live in one `i18n` module: a `Lang` enum
+  (`En`, `Fr`) and a `Msg` enum of keys, resolved by an exhaustive `match`,
+  so a missing translation is a compile error. Strings with values use small
+  formatting helpers (e.g. file counts).
+- Initial language: the OS locale (`sys-locale` crate) if it starts with
+  `fr`, else English. The user can switch in the settings; the change applies
+  immediately.
+- Errors coming from `lit` are shown as-is (English), under a translated
+  heading.
 
 ## 7. Behaviour rules
 
@@ -202,11 +254,20 @@ src/
     setup.rs       detect `lit`, check/pull the model
   queue.rs         FIFO job queue + bounded worker pool, emits JobEvents
   app_state.rs     UI-independent state: jobs, notices, reducers for events
+  i18n.rs          Lang, Msg, translations (EN/FR), locale detection
+  tour.rs          demo tour state machine + simulated job timeline (pure)
   ui/
     mod.rs         eframe::App impl, wires state ↔ widgets
     drop_zone.rs
     job_list.rs
     settings_panel.rs
+    menu.rs        ☰ popup: Settings / Help / Show demo
+    help.rs        help window
+    tour_overlay.rs  dim overlay, highlight, callout
+docs/
+  user-guide.en.md   user-guide.fr.md
+  technical.en.md    technical.fr.md
+README.md            README.fr.md
 ```
 
 Key seams:
@@ -225,7 +286,7 @@ Key seams:
 
 Dependencies (all permissive licences): `eframe`/`egui`, `rfd`, `serde`,
 `toml`, `directories`, `thiserror`, `log` + `env_logger`, `open` (reveal
-folder); dev: `tempfile`.
+folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
 
 ## 9. Testing strategy
 
@@ -242,12 +303,37 @@ folder); dev: `tempfile`.
   conversion with a real `lit` + model when installed (the model download
   hosts are not reachable from the design environment, so this runs on a
   developer machine).
+- **Tour and i18n:** the tour state machine (next/back/skip/finish, seen
+  flag, simulated rows by elapsed time) and locale detection are unit-tested.
+  Translation completeness is guaranteed by the exhaustive `match`.
 - **UI:** `egui_kittest` smoke test that the main screen renders the drop
   zone, dropdown, destination and settings button, and that the settings
   panel opens.
 - **CI (GitHub Actions):** matrix `ubuntu-latest` + `windows-latest`:
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`; release builds uploaded as artifacts.
+
+## 9b. Documentation deliverables
+
+Markdown, English and French, cross-linked at the top of each file
+(`English | Français`):
+
+| File | Content |
+|---|---|
+| `README.md` / `README.fr.md` | What it is, screenshot, features, install (`lit`, model, app), quick start, FAQ, licence notes |
+| `docs/user-guide.en.md` / `.fr.md` | Full user guide: install, first launch and tour, converting, formats, settings, troubleshooting, FAQ |
+| `docs/technical.en.md` / `.fr.md` | Architecture, module map, `lit` integration, queue design, i18n, build on Windows/Ubuntu, testing, CI, release, contributing |
+
+SEO/GEO rules for every page:
+- H1 and the first sentence define the tool plainly ("a free, local desktop
+  app that converts PDF to Markdown, text or JSON with LlamaIndex
+  OCRia-nano, on Windows and Ubuntu").
+- Question-shaped headings and a FAQ section with short, self-contained
+  answers (quotable by AI answer engines).
+- Fact tables (platforms, formats, defaults, licences), explicit names
+  (OCRia-nano, LiteParse, LlamaIndex, egui), no marketing fluff.
+- Descriptive link texts and image alt texts; one topic per section.
+- French pages are written natively, not machine-literal.
 
 ## 10. Left to the builder
 
@@ -258,7 +344,9 @@ folder); dev: `tempfile`.
 
 ## 11. Calls made by the designer (not yet confirmed by the user)
 
-- English UI strings, centralised in one module to allow translation later.
+- (Superseded: UI is bilingual EN/FR, confirmed by the user.)
+- Demo tour = guided overlay + simulated conversion (confirmed by the user).
+- The single settings button became a ☰ menu (Settings, Help, Show demo).
 - "At once" limit counts waiting + running jobs (§7.2).
 - Auto-start on drop, no Start button.
 - Never overwrite: numbered suffix.
