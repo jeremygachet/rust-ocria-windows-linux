@@ -58,6 +58,9 @@ impl Scenario {
             language: Lang::En,
             destination: self.destination.clone(),
             lit_path: Some(self.lit.clone()),
+            // A first launch opens the demo tour, which ignores drops; these scenarios are about
+            // an app that was already used.
+            demo_tour_seen: true,
             ..Settings::default()
         }
     }

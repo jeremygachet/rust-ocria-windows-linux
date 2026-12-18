@@ -153,6 +153,10 @@ impl OcriaApp {
             notice_expires: None,
         };
         app.check_engine();
+        // The tour runs on the first launch, and again whenever the user asks for it.
+        if !app.model.settings.demo_tour_seen {
+            app.start_tour();
+        }
         app
     }
 
@@ -199,7 +203,7 @@ impl OcriaApp {
             UiAction::RecheckEngine => self.check_engine(),
             UiAction::OpenSettings => self.model.settings_open = true,
             UiAction::OpenHelp => self.model.help_open = true,
-            UiAction::StartTour => self.model.tour = Some((Tour::default(), Instant::now())),
+            UiAction::StartTour => self.start_tour(),
             UiAction::Tour(event) => self.tour_event(event),
             UiAction::SettingsChanged => self.settings_changed(),
         }
@@ -376,6 +380,11 @@ impl OcriaApp {
         }
         let mailbox = self.mailbox.clone();
         self.dialog_open = spawn("file-dialog", move || mailbox.send(pick())).is_some();
+    }
+
+    /// Opens the demo tour on its first step.
+    fn start_tour(&mut self) {
+        self.model.tour = Some((Tour::default(), Instant::now()));
     }
 
     fn tour_event(&mut self, event: TourEvent) {
