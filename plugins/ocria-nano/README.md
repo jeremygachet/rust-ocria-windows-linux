@@ -14,14 +14,11 @@ In Claude Code:
 /reload-plugins
 ```
 
-The plugin needs Node.js 18 or later, LiteParse and the model. If LiteParse or the model is missing, Claude tells you and asks before installing it. To install them yourself:
+You only need [Node.js](https://nodejs.org) 18 or later, with npm. Claude Code installs LiteParse with the plugin, in the plugin's own folder.
 
-```
-npm i -g @llamaindex/liteparse@2.26.0
-lit models pull ocria-nano
-```
+The OCRia-nano model (about 75 MB, plus ONNX Runtime) is downloaded once, the first time you convert a PDF: Claude tells you and asks first. Its weights have their own Open RAIL-M-based licence: read it before commercial use.
 
-The model weights have their own Open RAIL-M-based licence: read it before commercial use.
+If Claude reports that `lit` is missing, the automatic installation failed, for example because the computer was offline. Run `npm i -g @llamaindex/liteparse@2.26.0`: the plugin also finds a LiteParse installed that way.
 
 ## Use
 
@@ -38,9 +35,10 @@ Run `/plugin marketplace update jeremygachet`, then `/plugin update ocria-nano@j
 ## Develop
 
 ```
+npm ci --ignore-scripts --prefix plugins/ocria-nano
 node --test plugins/ocria-nano/tests/convert.test.mjs
 claude plugin validate --strict .
 claude --plugin-dir plugins/ocria-nano
 ```
 
-Increase `version` in `.claude-plugin/plugin.json` with every change: users only receive an update when it changes. It is independent of the app's version.
+Increase `version` in `.claude-plugin/plugin.json` with every change: users only receive an update when it changes. It is independent of the app's version. To change the LiteParse version, edit `package.json`, then run `npm install --package-lock-only` in this folder: Claude Code skips the installation when the two files disagree.
