@@ -12,6 +12,9 @@ You drop one or more PDFs on the window, choose a format and a destination folde
 
 By default the window is white with a light blue drop zone. In the menu (☰), **Settings**, **Appearance** offers a dark theme and the theme of your operating system.
 
+> [!WARNING]
+> **Check the licence before using OCRia-nano for work.** This app is free, but the OCRia-nano model it runs has [its own licence](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE). You need a commercial licence from [LlamaIndex](https://www.llamaindex.ai/contact) if your organisation made more than $2 million in revenue last year or has raised more than $2 million, and, whatever its size, to offer a product that competes with theirs. Personal use, research and evaluation are free.
+
 ## What can OCRia-nano Desktop do?
 
 - Add PDFs by drag and drop, or click the drop zone to open a multi-select file picker.
@@ -116,7 +119,7 @@ The app tried every `lit` it knows and none printed "OSS document parsing tool" 
 
 ### Is OCRia-nano free for commercial use?
 
-It depends on your company. The app is under MIT OR Apache-2.0 and LiteParse is under Apache-2.0, but the OCRia-nano model weights carry their own licence, based on Open RAIL-M, with a commercial-use threshold reported at around 2 million US dollars. Read the licence on the OCRia-nano model card on Hugging Face before using it in a business. The app does not ship the weights; `lit` downloads them.
+It depends on your company. The app is under MIT OR Apache-2.0 and LiteParse is under Apache-2.0, but the OCRia-nano model weights carry their own licence, based on Open RAIL-M, with a commercial-use threshold of 2 million US dollars in revenue or funding: see the warning at the top of this page. The app does not ship the weights; `lit` downloads them.
 
 ### How do I convert a password-protected PDF?
 

@@ -70,7 +70,7 @@ test("passes format, folder, pages and a password that starts with a dash", (t) 
 
 test("names what is missing", () => {
   for (const [mode, expected] of [["llvm", /MISSING lit/], ["no-model", /MISSING model/], ["incomplete", /MISSING model/]]) {
-    const r = run(["--check", "--engine", "ocria-nano"], { FAKE_LIT: mode });
+    const r = run(["--check"], { FAKE_LIT: mode });
     assert.equal(r.status, 3, mode);
     assert.match(r.stderr, expected);
   }
@@ -108,9 +108,9 @@ test("lit.mjs passes arguments, output and exit code through", (t) => {
   assert.equal(lit(["models", "list"], { FAKE_LIT: "llvm" }).status, 3);
 });
 
-test("uses Tesseract when the model is not installed", (t) => {
+test("uses Tesseract without the model when asked to", (t) => {
   const dir = setup(t);
-  const r = run(["--lang", "fra+eng", path.join(dir, "a.pdf")], { FAKE_LIT: "no-model" });
+  const r = run(["--engine", "tesseract", "--lang", "fra+eng", path.join(dir, "a.pdf")], { FAKE_LIT: "no-model" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /, tesseract\)/);
   const args = fs.readFileSync(path.join(dir, "a.md"), "utf8").split("\n");

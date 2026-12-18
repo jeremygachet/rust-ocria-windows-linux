@@ -15,17 +15,16 @@ function stop(code, message) {
   process.exit(code);
 }
 
-/** The `lit` and the OCR engine to use; stops when `lit` or a model asked for is missing. */
+/** The `lit` and the OCR engine to use; stops when `lit` or the model is missing. */
 function setup(wanted) {
+  const engine = wanted ?? "ocria-nano";
   const lit = findLit();
   if (!lit) stop(3, "MISSING lit: LiteParse is not installed (npm i -g @llamaindex/liteparse@2.26.0)");
   const models = run(lit, ["models", "list"]).stdout ?? "";
   const model = models.split("\n").find((line) => line.startsWith("ocria-nano"));
   const installed = model && !model.includes("incomplete");
-  // The model has its own licence, so it is used only when someone installed or asked for it.
-  const engine = wanted ?? (installed ? "ocria-nano" : "tesseract");
   if (engine === "ocria-nano" && !installed) {
-    stop(3, "MISSING model: ocria-nano is not installed (lit.mjs models pull ocria-nano)");
+    stop(3, "MISSING model: ocria-nano is not installed (lit.mjs models pull ocria-nano, after reading its licence; or --engine tesseract)");
   }
   return { lit, engine };
 }

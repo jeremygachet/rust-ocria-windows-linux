@@ -2,7 +2,12 @@
 
 # Plugin OCRia-nano pour Claude Code
 
-Ce plugin permet à Claude de convertir des PDF, scannés ou non, en Markdown, texte ou JSON sur votre ordinateur, avec [LiteParse](https://github.com/run-llama/liteparse) et Tesseract, ou son modèle OCRia-nano si vous l'installez. Il utilise le même moteur qu'[OCRia-nano Desktop](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/README.fr.md), mais n'a pas besoin de l'application.
+Ce plugin permet à Claude de convertir des PDF, scannés ou non, en Markdown, texte ou JSON sur votre ordinateur, avec [LiteParse](https://github.com/run-llama/liteparse) et son modèle OCRia-nano. Il utilise le même moteur qu'[OCRia-nano Desktop](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/README.fr.md), mais n'a pas besoin de l'application.
+
+> [!WARNING]
+> **Vérifiez la licence avant d'utiliser OCRia-nano au travail.** Le plugin est gratuit, mais le modèle OCRia-nano qu'il utilise par défaut a [sa propre licence](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE). Il faut une licence commerciale de [LlamaIndex](https://www.llamaindex.ai/contact) si votre organisation a dépassé 2 millions de dollars de chiffre d'affaires l'an dernier ou a levé plus de 2 millions de dollars et, quelle que soit sa taille, pour proposer un produit concurrent des leurs. L'usage personnel, la recherche et l'évaluation sont gratuits.
+>
+> Pour éviter cette limite, demandez à Claude d'utiliser Tesseract.
 
 ## Installer
 
@@ -16,9 +21,9 @@ Dans Claude Code :
 
 Il vous faut seulement [Node.js](https://nodejs.org) 18 ou plus récent, avec npm. Claude Code installe LiteParse avec le plugin, dans le dossier du plugin.
 
-Les scans sont lus avec Tesseract, utilisable tout de suite. Précisez la langue du document dans votre demande si ce n'est pas l'anglais.
+Le modèle OCRia-nano (environ 75 Mo, plus ONNX Runtime : 160 Mo sous Windows) est téléchargé une seule fois, à la première conversion. Claude vous le dit et demande d'abord votre accord.
 
-Le modèle OCRia-nano (environ 75 Mo, plus ONNX Runtime) est facultatif : demandez à Claude de l'installer, et le plugin l'utilise ensuite par défaut. Sa propre licence exige un accord commercial avec LlamaIndex pour les organisations au-dessus de 2 millions de dollars de chiffre d'affaires ou de financement, sauf pour une évaluation.
+Pour utiliser Tesseract à la place, dites-le dans votre demande et précisez la langue du document. Pour l'utiliser toujours, donnez à la variable d'environnement `OCRIA_ENGINE` la valeur `tesseract`, et à `OCRIA_LANG` vos langues, par exemple `fra+eng`.
 
 **Pour toute une organisation,** voir le [guide administrateur](https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/docs/admin/guide-admin.fr.md).
 
