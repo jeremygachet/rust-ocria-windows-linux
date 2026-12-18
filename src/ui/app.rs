@@ -21,6 +21,7 @@ use crate::i18n::{Msg, t};
 use crate::queue::{JobEvent, Queue};
 use crate::settings::Settings;
 use crate::signals::{self, TerminationRequest};
+use crate::theme;
 use crate::tour::{Tour, TourEvent, TourOutcome};
 
 /// How long the notice about refused files stays on screen.
@@ -125,8 +126,8 @@ pub struct OcriaApp {
 }
 
 impl OcriaApp {
-    /// Loads the settings from the OS config directory, starts the engine check and makes the
-    /// termination signals close the window.
+    /// Loads the settings from the OS config directory, applies their theme, starts the engine
+    /// check and makes the termination signals close the window.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let settings_path = Settings::default_path();
         let settings = settings_path
@@ -148,6 +149,7 @@ impl OcriaApp {
         settings: Settings,
         settings_path: Option<PathBuf>,
     ) -> Self {
+        theme::apply(&ctx, settings.theme);
         let lit_program = LitProgram::default();
         let notify: Arc<dyn Fn() + Send + Sync> = {
             let ctx = ctx.clone();
@@ -457,9 +459,10 @@ impl OcriaApp {
         }
     }
 
-    /// Saves, applies the new parallelism and detects `lit` again if its path changed.
+    /// Saves, applies the new theme and parallelism and detects `lit` again if its path changed.
     fn settings_changed(&mut self) {
         self.save_settings();
+        theme::apply(&self.mailbox.ctx, self.model.settings.theme);
         self.queue.set_parallelism(self.model.settings.parallelism);
         let lit_path_changed = self.model.settings.lit_path != self.checked_lit_path;
         // While the model downloads, the download decides what happens next.
@@ -523,6 +526,7 @@ mod tests {
     use crate::app_state::{JobRow, JobState};
     use crate::format::OutputFormat;
     use crate::queue::JobId;
+    use crate::theme::ThemeChoice;
 
     /// An app whose own engine check can no longer answer: the tests send the answers themselves.
     fn app_without_engine_check() -> OcriaApp {
@@ -777,6 +781,65 @@ mod tests {
         // `lit` is looked for again, at its new place.
         assert_eq!(app.engine_check, 11);
         assert_eq!(app.checked_lit_path, Some(lit));
+        app.shutdown();
+    }
+
+    /// An app on `ctx` whose settings choose `theme`, saved in a file inside `dir`.
+    fn app_with_theme(
+        ctx: &egui::Context,
+        theme: ThemeChoice,
+        dir: &tempfile::TempDir,
+    ) -> (OcriaApp, PathBuf) {
+        let settings_path = dir.path().join("settings.toml");
+        let settings = Settings {
+            theme,
+            demo_tour_seen: true,
+            ..Settings::default()
+        };
+        let app = OcriaApp::with_settings(ctx.clone(), settings, Some(settings_path.clone()));
+        (app, settings_path)
+    }
+
+    #[test]
+    fn a_new_app_applies_the_theme_of_the_settings() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (theme, dark) in [(ThemeChoice::Light, false), (ThemeChoice::Dark, true)] {
+            let ctx = egui::Context::default();
+            let (mut app, _) = app_with_theme(&ctx, theme, &dir);
+
+            assert_eq!(ctx.global_style().visuals.dark_mode, dark, "{theme:?}");
+            app.shutdown();
+        }
+    }
+
+    #[test]
+    fn choosing_another_theme_applies_it_at_once_and_saves_it() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ctx = egui::Context::default();
+        let (mut app, settings_path) = app_with_theme(&ctx, ThemeChoice::Light, &dir);
+        assert!(!ctx.global_style().visuals.dark_mode);
+
+        app.model.settings.theme = ThemeChoice::Dark;
+        app.dispatch(UiAction::SettingsChanged);
+
+        assert!(ctx.global_style().visuals.dark_mode);
+        assert_eq!(Settings::load_from(&settings_path).theme, ThemeChoice::Dark);
+
+        app.model.settings.theme = ThemeChoice::System;
+        app.dispatch(UiAction::SettingsChanged);
+        // egui falls back to dark while the system does not say.
+        assert_eq!(
+            ctx.options(|o| o.theme_preference),
+            egui::ThemePreference::System
+        );
+        assert_eq!(
+            Settings::load_from(&settings_path).theme,
+            ThemeChoice::System
+        );
+
+        app.model.settings.theme = ThemeChoice::Light;
+        app.dispatch(UiAction::SettingsChanged);
+        assert!(!ctx.global_style().visuals.dark_mode);
         app.shutdown();
     }
 

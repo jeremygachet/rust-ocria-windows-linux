@@ -1,10 +1,12 @@
-//! The drop zone: a dashed rounded rectangle that accepts dropped PDFs and opens the file picker.
+//! The drop zone: a blue-filled, dashed rounded rectangle that accepts dropped PDFs and opens the
+//! file picker. Its colours come from the [`Palette`](crate::theme::Palette) of the theme in use.
 
 use std::f32::consts::FRAC_PI_2;
 
 use egui::{Label, Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, UiBuilder, vec2};
 
 use crate::i18n::{Lang, Msg, t, up_to_files};
+use crate::theme::Palette;
 
 const HEIGHT: f32 = 120.0;
 const CORNER_RADIUS: f32 = 12.0;
@@ -12,8 +14,7 @@ const CORNER_RADIUS: f32 = 12.0;
 const CORNER_SEGMENTS: usize = 6;
 const DASH_LENGTH: f32 = 8.0;
 const GAP_LENGTH: f32 = 5.0;
-/// How much of the selection colour fills the zone while files hover over it.
-const HOVER_FILL_STRENGTH: f32 = 0.4;
+const BORDER_WIDTH: f32 = 2.0;
 
 /// What the user did with the zone during this frame.
 pub struct DropZone {
@@ -40,26 +41,18 @@ pub fn show(
     };
     let response = ui.interact(rect, ui.scope_id().with("drop-zone"), sense);
 
+    let palette = Palette::for_dark_mode(ui.visuals().dark_mode);
     let active = hovering || (interactive && response.hovered());
-    let accent = if active {
-        ui.visuals().selection.stroke.color
+    let (fill, border) = if active {
+        (palette.drop_fill_active, palette.drop_border_active)
     } else {
-        ui.visuals().widgets.noninteractive.fg_stroke.color
+        (palette.drop_fill, palette.drop_border)
     };
-    if active {
-        ui.painter().rect_filled(
-            rect,
-            CORNER_RADIUS,
-            ui.visuals()
-                .selection
-                .bg_fill
-                .gamma_multiply(HOVER_FILL_STRENGTH),
-        );
-    }
+    ui.painter().rect_filled(rect, CORNER_RADIUS, fill);
     let outline = rounded_rect_path(rect, CORNER_RADIUS);
     ui.painter().extend(Shape::dashed_line(
         &outline,
-        Stroke::new(1.5, accent),
+        Stroke::new(BORDER_WIDTH, border),
         DASH_LENGTH,
         GAP_LENGTH,
     ));
@@ -68,11 +61,22 @@ pub fn show(
     content.vertical_centered(|ui| {
         ui.add_space(14.0);
         // Like the texts below: a selectable label would take the click and the hover.
-        ui.add(Label::new(RichText::new("⬆").size(26.0).color(accent)).selectable(false));
-        ui.add(Label::new(RichText::new(t(lang, Msg::DropTitle)).size(16.0)).selectable(false));
+        ui.add(Label::new(RichText::new("⬆").size(26.0).color(border)).selectable(false));
         ui.add(
-            Label::new(RichText::new(up_to_files(lang, max_files)).weak().small())
-                .selectable(false),
+            Label::new(
+                RichText::new(t(lang, Msg::DropTitle))
+                    .size(16.0)
+                    .color(palette.text),
+            )
+            .selectable(false),
+        );
+        ui.add(
+            Label::new(
+                RichText::new(up_to_files(lang, max_files))
+                    .small()
+                    .color(palette.weak_text),
+            )
+            .selectable(false),
         );
     });
 
@@ -105,27 +109,20 @@ fn rounded_rect_path(rect: Rect, radius: f32) -> Vec<Pos2> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-
-    use egui::Color32;
+    use egui::{Color32, Theme};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
 
     use super::*;
+    use crate::theme::Palette;
 
-    /// Draws the zone for a few frames, with the pointer on the arrow when `pointer_on_arrow`,
-    /// and tells whether the hover fill was painted in the last frame.
-    fn hover_fill_painted(hovering: bool, pointer_on_arrow: bool) -> bool {
-        let fill = Cell::new(Color32::TRANSPARENT);
+    /// Draws the zone for a few frames under `theme`, with the pointer on the arrow when
+    /// `pointer_on_arrow`, and returns what was painted in the last frame.
+    fn paint(theme: Theme, hovering: bool, pointer_on_arrow: bool) -> egui::FullOutput {
         let mut harness = Harness::builder()
             .with_size(vec2(400.0, 200.0))
+            .with_theme(theme)
             .build_ui(|ui| {
-                fill.set(
-                    ui.visuals()
-                        .selection
-                        .bg_fill
-                        .gamma_multiply(HOVER_FILL_STRENGTH),
-                );
                 show(ui, Lang::En, 10, hovering, true);
             });
         harness.run();
@@ -133,26 +130,109 @@ mod tests {
             harness.get_by_label("⬆").hover();
         }
         harness.run_steps(3);
-        harness
-            .output()
+        harness.output().clone()
+    }
+
+    /// The fill of the one rectangle the zone paints, if it paints one of the palette's fills.
+    fn painted_fill(output: &egui::FullOutput, palette: &Palette) -> Option<Color32> {
+        let fills = [palette.drop_fill, palette.drop_fill_active];
+        output
             .shapes
             .iter()
-            .any(|clipped| matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == fill.get()))
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Rect(rect) if fills.contains(&rect.fill) => Some(rect.fill),
+                _ => None,
+            })
+    }
+
+    /// The colours of the dashes of the outline.
+    fn dash_colors(output: &egui::FullOutput) -> Vec<Color32> {
+        output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::LineSegment { stroke, .. } => Some(stroke.color),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
     fn files_hovering_over_the_window_highlight_the_zone() {
-        assert!(hover_fill_painted(true, false));
+        let output = paint(Theme::Dark, true, false);
+        assert_eq!(
+            painted_fill(&output, &Palette::DARK),
+            Some(Palette::DARK.drop_fill_active)
+        );
     }
 
     #[test]
-    fn the_zone_is_plain_when_nothing_hovers_it() {
-        assert!(!hover_fill_painted(false, false));
+    fn the_zone_has_its_own_fill_but_is_not_highlighted_when_nothing_hovers_it() {
+        // Before the themes, the idle zone was bare: now it always reads as an upload box.
+        let output = paint(Theme::Dark, false, false);
+        assert_eq!(
+            painted_fill(&output, &Palette::DARK),
+            Some(Palette::DARK.drop_fill)
+        );
     }
 
     #[test]
     fn the_pointer_on_the_arrow_highlights_the_zone_like_anywhere_else() {
-        assert!(hover_fill_painted(false, true));
+        let output = paint(Theme::Dark, false, true);
+        assert_eq!(
+            painted_fill(&output, &Palette::DARK),
+            Some(Palette::DARK.drop_fill_active)
+        );
+    }
+
+    #[test]
+    fn the_zone_takes_the_colours_of_the_theme_in_use() {
+        for (theme, palette) in [(Theme::Light, Palette::LIGHT), (Theme::Dark, Palette::DARK)] {
+            let idle = paint(theme, false, false);
+            assert_eq!(painted_fill(&idle, &palette), Some(palette.drop_fill));
+            let dashes = dash_colors(&idle);
+            assert!(!dashes.is_empty());
+            assert!(dashes.iter().all(|&color| color == palette.drop_border));
+
+            let active = paint(theme, true, false);
+            assert_eq!(
+                painted_fill(&active, &palette),
+                Some(palette.drop_fill_active)
+            );
+            assert!(
+                dash_colors(&active)
+                    .iter()
+                    .all(|&color| color == palette.drop_border_active)
+            );
+        }
+    }
+
+    /// The colour of the text `text` in the painted shapes.
+    fn text_color(output: &egui::FullOutput, text: &str) -> Option<Color32> {
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                Shape::Text(shape) if shape.galley.text() == text => {
+                    shape.galley.job.sections.first().map(|s| s.format.color)
+                }
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn the_texts_of_the_zone_use_the_palette_too() {
+        for (theme, palette) in [(Theme::Light, Palette::LIGHT), (Theme::Dark, Palette::DARK)] {
+            let output = paint(theme, false, false);
+            assert_eq!(
+                text_color(&output, "Drop PDFs here or click to browse"),
+                Some(palette.text)
+            );
+            assert_eq!(
+                text_color(&output, "up to 10 files at once"),
+                Some(palette.weak_text)
+            );
+        }
     }
 
     #[test]
