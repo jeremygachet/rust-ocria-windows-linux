@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read};
+use std::path::Path;
 use std::process::{ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -51,6 +52,57 @@ impl ProcessOutcome {
             self.stderr_tail.join("\n")
         }
     }
+}
+
+/// The command that starts the `lit` at `program`; the caller adds the arguments.
+///
+/// # Errors
+///
+/// Windows only: fails for a batch file that is not the launcher of the npm package. Starting one
+/// would pass file paths and the PDF password through `cmd.exe`.
+#[cfg(not(windows))]
+pub fn lit_command(program: &Path) -> io::Result<Command> {
+    Ok(Command::new(program))
+}
+
+/// The command that starts the `lit` at `program`; the caller adds the arguments.
+///
+/// On Windows `npm i -g @llamaindex/liteparse` installs launchers (`lit.cmd`, `lit.ps1`, `lit`)
+/// that only a shell can start. This does what they do, without the shell: run the script of the
+/// package with the `node.exe` next to the launcher, else with the one on the `PATH`.
+///
+/// # Errors
+///
+/// Fails for a batch file that is not the launcher of the npm package: starting one would pass
+/// file paths and the PDF password through `cmd.exe`.
+#[cfg(windows)]
+pub fn lit_command(program: &Path) -> io::Result<Command> {
+    let has_extension = |extension: &str| {
+        program
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+    };
+    if has_extension("exe") {
+        return Ok(Command::new(program));
+    }
+    let script = program.with_file_name(r"node_modules\@llamaindex\liteparse\dist\cli.js");
+    if script.is_file() {
+        let node = program.with_file_name("node.exe");
+        let mut command = if node.is_file() {
+            Command::new(node)
+        } else {
+            Command::new("node")
+        };
+        command.arg(script);
+        return Ok(command);
+    }
+    if has_extension("cmd") || has_extension("bat") {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this batch file is not the launcher of the npm package @llamaindex/liteparse",
+        ));
+    }
+    Ok(Command::new(program))
 }
 
 /// Runs `cmd` to completion as a process group and captures its output.

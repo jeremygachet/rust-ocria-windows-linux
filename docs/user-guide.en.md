@@ -34,10 +34,17 @@ There is no installer yet; the app is a single executable file. Choose one way:
 
 ### Install LiteParse
 
-There are two ways.
+There are three ways.
 
 - **Let the app do it.** When the app finds no LiteParse on the first launch, it asks before doing anything; the next section, "What happens at the first launch?", describes the dialog. After you click **Install**, the app runs `cargo install liteparse --version =2.26.0 --locked` and shows the progress. If you click **Not now**, the banner keeps an **Install LiteParse** button.
-- **Install it by hand.** Run this in a terminal:
+- **Install the npm package.** With [Node.js](https://nodejs.org) on your computer, run this in a terminal:
+
+  ```
+  npm i -g @llamaindex/liteparse
+  ```
+
+  The package is prebuilt, also for Windows on ARM64: it needs no Rust, CMake or C++ compiler.
+- **Build it by hand.** Run this in a terminal:
 
   ```
   cargo install liteparse
@@ -45,7 +52,7 @@ There are two ways.
 
   This installs the latest LiteParse. The app is tested with 2.26.0, the version that its own installation pins; run `cargo install liteparse --version =2.26.0 --locked` to get the same build.
 
-Either way, `lit` ends up in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows). The app looks there even when that folder is not on your `PATH`. To check the result, run `lit --help`. The first line must start with "OSS document parsing tool". npm and pip also provide a `lit` launcher; the app accepts any `lit` that prints that line. The [LiteParse repository](https://github.com/run-llama/liteparse) describes these options.
+With the first and the last way, `lit` ends up in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows). The app looks there even when that folder is not on your `PATH`. npm puts `lit` in its own global folder, which must be on the `PATH`; if it is not, set the path of `lit` in **Settings** (on Windows, the file `lit.cmd`). To check the result, run `lit --help`. It must print "OSS document parsing tool" (cargo) or "Fast, lightweight PDF and document parsing" (npm). The app accepts any `lit` that prints one of these two texts, such as the one from pip. The [LiteParse repository](https://github.com/run-llama/liteparse) describes these options.
 
 On Ubuntu, LLVM's test runner is also called `lit`. The app tries every `lit` it finds and keeps the first that is LiteParse, so LLVM's `lit` does not get in the way once LiteParse is installed; see "Why does the app say `lit` is not LiteParse?" below.
 
@@ -64,11 +71,11 @@ The app first checks LiteParse and the model, which takes a moment; the screen r
 
 | Banner | Cause | What to do |
 |---|---|---|
-| LiteParse (`lit`) was not found | No `lit` at the configured path, on `PATH` or in cargo's `bin` folders | Click **Install LiteParse**, or run `cargo install liteparse` and click **Retry**, or set the path in **Settings**. |
+| LiteParse (`lit`) was not found | No `lit` at the configured path, on `PATH` or in cargo's `bin` folders | Click **Install LiteParse**, or run `npm i -g @llamaindex/liteparse` or `cargo install liteparse` and click **Retry**, or set the path in **Settings**. |
 | Installing LiteParse… this can take several minutes | The app is running `cargo install` | Wait, or click **Cancel**. The last line that cargo printed appears under the title. |
 | LiteParse could not be installed | `cargo install` failed | Read the last lines of cargo's error in the banner, fix the cause, click **Retry**. |
 | Rust is required to install LiteParse | The `cargo` command was not found | Install Rust from [rustup.rs](https://rustup.rs), then click **Retry**. |
-| The `lit` found on this computer is not LiteParse | Every `lit` found is another program | Click **Install LiteParse**, or run `cargo install liteparse` and click **Retry**, or set the LiteParse path in **Settings**. |
+| The `lit` found on this computer is not LiteParse | Every `lit` found is another program | Click **Install LiteParse**, or run `npm i -g @llamaindex/liteparse` or `cargo install liteparse` and click **Retry**, or set the LiteParse path in **Settings**. |
 | The OCRia-nano model is not installed | `lit` is fine, the model is not downloaded | Click **Install the OCRia-nano model**. |
 | The OCRia-nano model is incomplete | A previous download stopped halfway | Install the model again with the same button. |
 
@@ -189,11 +196,13 @@ The password is kept in memory only and is not written to `settings.toml`. It do
 
 ### Why does the app say LiteParse (`lit`) was not found?
 
-The app looked for `lit` in three places, in this order: the file set in **Settings**, **LiteParse executable** (if you set one), your `PATH`, and the `bin` folders of cargo (`$CARGO_HOME/bin`, then `~/.cargo/bin`; `%USERPROFILE%\.cargo\bin` on Windows). It found no LiteParse. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**: the app finds a `lit` in cargo's `bin` folder without a restart. The app reads your `PATH` once, when it starts, so restart it after changing the `PATH`. If `lit` is installed in another folder, set that file in **Settings**, **LiteParse executable**.
+The app looked for `lit` in three places, in this order: the file set in **Settings**, **LiteParse executable** (if you set one), your `PATH`, and the `bin` folders of cargo (`$CARGO_HOME/bin`, then `~/.cargo/bin`; `%USERPROFILE%\.cargo\bin` on Windows). It found no LiteParse. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**: the app finds a `lit` in cargo's `bin` folder without a restart. `npm i -g @llamaindex/liteparse` works too, without a compiler. The app reads your `PATH` once, when it starts, so restart it after changing the `PATH`. If `lit` is installed in another folder, set that file in **Settings**, **LiteParse executable**.
+
+On Windows, npm installs `lit` as `lit.cmd`. The app recognises that file and starts Node.js on LiteParse directly, with the `node.exe` next to `lit.cmd` if there is one, else the `node` on your `PATH`. If Node.js is missing, `lit` counts as not found. So does any other `.cmd` or `.bat` file: the app never starts one, so that no command shell handles your file names or your PDF password.
 
 ### Why does the app say `lit` is not LiteParse?
 
-None of the `lit` programs the app found printed "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**. The app tries every `lit` in the order given above and keeps the first that is LiteParse, so the LLVM `lit` that comes first on your `PATH` does not matter once LiteParse is in `~/.cargo/bin`. To use a `lit` kept elsewhere, choose **Browse…** next to **LiteParse executable** in **Settings**.
+None of the `lit` programs the app found printed "OSS document parsing tool" (the cargo build) or "Fast, lightweight PDF and document parsing" (the npm package) in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**. The app tries every `lit` in the order given above and keeps the first that is LiteParse, so the LLVM `lit` that comes first on your `PATH` does not matter once LiteParse is in `~/.cargo/bin` or on your `PATH`. To use a `lit` kept elsewhere, choose **Browse…** next to **LiteParse executable** in **Settings**.
 
 ### Why does the app say the model is not installed or incomplete?
 
@@ -246,7 +255,7 @@ Cargo compiles in a folder named `cargo-install…` in your temporary folder and
 
 ### What if I have no Rust on my computer?
 
-Start the installation anyway (**Install** in the dialog, **Install LiteParse** in the banner). The banner then reads "Rust is required to install LiteParse" and links to [rustup.rs](https://rustup.rs). Install Rust, then click **Retry** in the app. It looks for `cargo` in cargo's `bin` folder (`~/.cargo/bin`, or `%USERPROFILE%\.cargo\bin` on Windows) as well as on the `PATH`, so you do not need to restart it. Rust is needed only for the installation that the app runs: if you already have LiteParse, for example from npm or pip, set the path of its `lit` in **Settings**, **LiteParse executable**.
+Start the installation anyway (**Install** in the dialog, **Install LiteParse** in the banner). The banner then reads "Rust is required to install LiteParse" and links to [rustup.rs](https://rustup.rs). Install Rust, then click **Retry** in the app. It looks for `cargo` in cargo's `bin` folder (`~/.cargo/bin`, or `%USERPROFILE%\.cargo\bin` on Windows) as well as on the `PATH`, so you do not need to restart it. Rust is needed only for the installation that the app runs: if you already have LiteParse, for example from npm or pip, the app uses the `lit` on your `PATH`, or the one you set in **Settings**, **LiteParse executable**.
 
 ### Which theme does OCRia-nano Desktop use by default?
 

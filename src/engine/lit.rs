@@ -4,9 +4,8 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use super::process::run_cancellable;
+use super::process::{lit_command, run_cancellable};
 use super::{CancelToken, ConversionError, ConversionRequest, Converter};
 use crate::format::OutputFormat;
 
@@ -75,11 +74,13 @@ impl Converter for LitConverter {
         req: &ConversionRequest,
         cancel: &CancelToken,
     ) -> Result<(), ConversionError> {
-        let mut command = Command::new(&self.program);
+        let spawn_error =
+            |e: io::Error| ConversionError::Spawn(format!("{}: {e}", self.program.display()));
+        let mut command = lit_command(&self.program).map_err(spawn_error)?;
         command.args(build_args(req));
         // The arguments may hold the PDF password: only lit's own stderr is logged.
         let outcome = run_cancellable(command, cancel, |line| log::debug!("lit: {line}"))
-            .map_err(|e| ConversionError::Spawn(format!("{}: {e}", self.program.display())))?;
+            .map_err(spawn_error)?;
 
         if outcome.cancelled {
             remove_partial_output(&req.output);

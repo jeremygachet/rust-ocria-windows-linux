@@ -32,6 +32,20 @@ pub fn fake_cargo_in(dir: &Path, conf: &str) -> PathBuf {
     fake_program_in(dir, "cargo", conf)
 }
 
+/// Lays out in `dir` what `npm i -g @llamaindex/liteparse` leaves on Windows, with a fake `node`
+/// scripted by `conf`, and returns `lit.cmd`.
+///
+/// Running this `lit.cmd` leaves a `shell-was-used` file next to it, which no test wants.
+pub fn fake_npm_lit_in(dir: &Path, conf: &str) -> PathBuf {
+    let dist = dir.join("node_modules/@llamaindex/liteparse/dist");
+    fs::create_dir_all(&dist).expect("create the npm package");
+    fs::write(dist.join("cli.js"), "").expect("write cli.js");
+    fake_program_in(dir, "node", &format!("help=npm\n{conf}"));
+    let shim = dir.join("lit.cmd");
+    fs::write(&shim, "@echo off\r\necho used> \"%~dp0shell-was-used\"\r\n").expect("write lit.cmd");
+    shim
+}
+
 fn fake_program_in(dir: &Path, name: &str, conf: &str) -> PathBuf {
     let source = PathBuf::from(env!("CARGO_BIN_EXE_fake-lit"));
     let mut target = dir.join(name);

@@ -60,7 +60,8 @@ impl SearchPlaces {
     /// Every program `name` on the `PATH`, in the order of the `PATH`.
     ///
     /// Several can exist: on Ubuntu, LLVM's `/usr/bin/lit` may come before the LiteParse `lit`
-    /// that an `npm` or `pip` launcher put later on the `PATH`.
+    /// that an `npm` or `pip` launcher put later on the `PATH`. On Windows the extensions of
+    /// `PATHEXT` count, so the `lit.cmd` of npm is found too.
     pub fn find_all_on_path(&self, name: &str) -> Vec<PathBuf> {
         which::which_in_global(name, self.path.as_deref())
             .map(Iterator::collect)

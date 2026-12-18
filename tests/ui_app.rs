@@ -14,6 +14,7 @@ use egui::DroppedFile;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ocria_nano_desktop::app_state::{EngineStatus, JobState};
+use ocria_nano_desktop::engine::search::SearchPlaces;
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::settings::Settings;
 use ocria_nano_desktop::ui::{OcriaApp, UiAction};
@@ -63,10 +64,12 @@ impl Scenario {
     }
 
     fn app(&self) -> Harness<'static, OcriaApp> {
-        let app = OcriaApp::with_settings(
+        let app = OcriaApp::with_places(
             egui::Context::default(),
             self.settings(),
             Some(self.settings_path.clone()),
+            // Not the places of this computer: a real LiteParse may be installed on it.
+            SearchPlaces::default(),
         );
         Harness::builder()
             .with_size(egui::vec2(560.0, 640.0))
