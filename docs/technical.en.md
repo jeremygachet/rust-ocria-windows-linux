@@ -105,7 +105,7 @@ The app never passes `--extract-images`, so `lit` writes the single output file 
 
 `run_cancellable` in `src/engine/process.rs` starts every child, `lit parse` and `lit models pull`, through the `command-group` crate: a process group on Linux, a Job Object on Windows. Killing the child therefore kills its whole tree, which matters because the npm and pip launchers of `lit` may start a second process. On Windows the child is also created without a console window, so a GUI app does not flash one for each conversion.
 
-The runner redirects stdin to null, reads stdout and stderr on two threads, keeps the last 20 stderr lines in a ring buffer and polls `try_wait` every 50 ms. When the `CancelToken` is set it kills the group and waits. Once the process has ended, the runner waits at most 2 seconds for the pipes to close, so a descendant that keeps a pipe open cannot hang it. `LitConverter::convert` then maps the outcome:
+The runner redirects stdin to null, reads stdout and stderr on two threads, keeps the last 20 stderr lines in a ring buffer and polls `try_wait` every 50 ms. When the `CancelToken` is set it kills the group and waits. Once the process has ended, the runner waits at most 2 seconds for the pipes to close (200 ms after a cancellation, when the pipes close at once), so a descendant that keeps a pipe open cannot hang it. If a pipe is still open then, the runner kills the group, so that the descendant does not stay behind as an orphan, and returns the stdout read so far. A process that left the group on its own is out of reach of that kill. `LitConverter::convert` then maps the outcome:
 
 | Outcome | Result |
 |---|---|
@@ -124,16 +124,22 @@ Closing the window and cancelling are guaranteed to clean up; if the app itself 
 - `running`: a map from job id to its `CancelToken`.
 - `reserved`: the set of output paths claimed by running jobs, stored in lower case so that `Report.md` and `report.md` count as one file (they are on Windows and macOS).
 - `parallelism`, a `closed` flag and a count of live job threads, which `shutdown` waits on.
+- `next_ticket` and `serving`, two counters that put the admission of the jobs in submission order (see below).
 
-A private function, `pump()`, runs after each submit, each job end and each `set_parallelism`. While fewer jobs run than `parallelism`, it pops the front of `waiting`. For each job it checks that the destination is still a directory; if not, it sends `Failed` with `JobError::DestinationMissing` and moves on. Otherwise it picks the output path with `next_free_path`, treating a path as taken when it exists on disk or sits in `reserved`, reserves it, sends `Started` and spawns one thread that calls the converter. A converter that panics is reported as a failed job and does not block the slot. When the thread returns, it releases the reservation, removes the job from `running`, sends `Succeeded`, `Failed` or `Cancelled` and pumps again; then the `notify` closure is called once for each event emitted.
+A private function, `pump()`, runs after each submit, each job end and each `set_parallelism`. While fewer jobs run than `parallelism`, it pops the front of `waiting`, takes a slot for the job and spawns one thread for it, with the next ticket number. `pump()` never touches the file system, so the caller of `submit` and `set_parallelism`, the UI thread, never waits for a disk.
+
+The job thread first waits for its turn: jobs are admitted one at a time, in ticket order. Admission checks that the destination is still a directory; if not, it sends `Failed` with `JobError::DestinationMissing` and frees the slot. Otherwise it picks the output path with `next_free_path`, treating a path as taken when it exists on disk or sits in `reserved`, reserves it and sends `Started`. The file system is probed with no lock held, and only the job whose turn it is reserves a name, so the reservation needs no second check. Then the thread calls the converter. A converter that panics is reported as a failed job and does not block the slot. When the converter returns, the thread releases the reservation, removes the job from `running`, sends `Succeeded`, `Failed` or `Cancelled` and pumps again; then the `notify` closure is called once for each event emitted. A small guard counts each job thread and uncounts it when the thread ends, also when it unwinds, so `shutdown` never waits for a thread that is gone.
 
 Consequences:
 
-- Jobs start strictly in FIFO order, and never more than `parallelism` at once.
+- Jobs start strictly in FIFO order, `Started` events and numbered names included, and never more than `parallelism` at once.
 - Reserving the name when the job starts means two parallel jobs for `a/report.pdf` and `b/report.pdf` get `report.md` and `report (1).md`. The comparison ignores letter case, because `lit` only writes its output at the very end and the file system cannot be asked yet; on Linux this costs a harmless number in the rare case of two running jobs that differ only by case.
 - One failing job does not stop the others.
 - `set_parallelism` is the only setting the queue reads live. Everything else is snapshotted into the `JobSpec` when the file is added.
-- `shutdown` drops waiting jobs, cancels running ones and returns when their threads have ended.
+- `shutdown` drops waiting jobs, cancels running ones and returns when their threads have ended. A job that is still waiting for its admission is dropped without an event.
+- A slow or unreachable network share delays the admission of the jobs queued behind it, since they wait for their turn, and `shutdown` waits for the file system call that is stuck, which no code can interrupt. The window itself stays responsive.
+
+Intake is the exception to "no file system on the UI thread". `AppState::add_files` calls `intake`, which tests each dropped path (`is_dir`) and resolves it with `fs::canonicalize`, because the rows and the "files ignored" notice must exist as soon as the drop is handled. Dropping files from an unreachable network share can therefore freeze the window until the file system answers. Making intake asynchronous would change the contract of `add_files` for a rare case, so it is left as a known limitation.
 
 Every event is followed by `notify()`. The UI passes a closure that calls `ctx.request_repaint()`, so the window updates without user input. The UI drains the event channel on each frame and applies each event to `AppState`.
 
@@ -186,8 +192,8 @@ The repository defines a Cargo alias in `.cargo/config.toml`: `cargo t` runs `ca
 | Layer | What it covers |
 |---|---|
 | Unit tests | Format, settings, intake, output paths, `build_args`, `AppState` reducers, i18n, tour |
-| Queue tests | A fake `Converter` proves FIFO start order, the parallelism cap, failure isolation, name reservation, cancellation and live parallelism changes |
-| `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the last 20 stderr lines, missing output, spawn errors and cancellation in under 2 seconds |
+| Queue tests | A fake `Converter` proves FIFO start order, the parallelism cap, failure isolation, name reservation (also after a failure), cancellation, live parallelism changes, that starting a job runs on the job thread, and that `shutdown` waits for the last `notify` of every thread |
+| `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the last 20 stderr lines, missing output, spawn errors, cancellation in under 2 seconds and that a cancellation kills a grandchild process too |
 | Setup tests | Detection of `lit`, an imitation of LLVM's `lit`, model states and the pull |
 | UI tests | `egui_kittest` renders `show` from a `UiModel` and checks widgets, banner, menu, settings, help and tour; `ui_app.rs` also drives `OcriaApp` end to end with `fake-lit` |
 | Real `lit` | One test marked `#[ignore]` converts a sample PDF with a real `lit` and model when installed; it skips itself otherwise |
@@ -232,7 +238,7 @@ Calling the CLI keeps the build light, lets the app follow LiteParse updates, an
 
 ### How can the tests run without LiteParse or the model?
 
-The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull ocria-nano` and `parse` like `lit` does. A `fake_lit.conf` file next to it picks the help text (LiteParse or LLVM), the model state and the behaviour of the pull; `parse` reacts to the content of its input file (`FAIL`, `SLEEP`, `NOOUT`, anything else succeeds). The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Only the optional real-`lit` test needs the real tool.
+The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull ocria-nano` and `parse` like `lit` does. A `fake_lit.conf` file next to it picks the help text (LiteParse or LLVM), the model state and the behaviour of the pull; `parse` reacts to the content of its input file (`FAIL`, `SLEEP`, `TREE` which sleeps after starting a grandchild process, `NOOUT`, anything else succeeds). The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Only the optional real-`lit` test needs the real tool.
 
 ### How do I add or change a user-facing string?
 

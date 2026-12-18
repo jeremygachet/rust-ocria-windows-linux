@@ -59,6 +59,9 @@ pub enum JobEvent {
 ///
 /// Every job runs on its own thread. The queue reports progress as [`JobEvent`]s on a channel
 /// and calls the `notify` callback after each event, so a UI can wake up and drain the channel.
+///
+/// The queue methods never touch the file system: checking the destination and reserving the
+/// output name (which may stall on an unreachable network share) happen on the job threads.
 pub struct Queue {
     shared: Arc<Shared>,
 }
@@ -82,10 +85,13 @@ impl Queue {
                 parallelism: parallelism.max(1),
                 closed: false,
                 workers: 0,
+                next_ticket: 0,
+                serving: 0,
                 emitted: 0,
                 events,
             }),
             idle: Condvar::new(),
+            turn: Condvar::new(),
             converter,
             notify,
         };
@@ -122,8 +128,8 @@ impl Queue {
 
     /// Drops the waiting jobs, cancels the running ones and waits until their threads ended.
     ///
-    /// Cancelled jobs report [`JobEvent::Cancelled`]; dropped jobs report nothing. Safe to call
-    /// more than once.
+    /// Cancelled jobs report [`JobEvent::Cancelled`]; dropped jobs, and jobs that were still
+    /// being admitted, report nothing. Safe to call more than once.
     pub fn shutdown(&self) {
         let mut inner = self.shared.lock();
         inner.closed = true;
@@ -131,6 +137,8 @@ impl Queue {
         for cancel in inner.running.values() {
             cancel.cancel();
         }
+        // Job threads waiting for their turn must see `closed` and give up.
+        self.shared.turn.notify_all();
         let _idle = self
             .shared
             .idle
@@ -144,6 +152,8 @@ struct Shared {
     state: Mutex<Inner>,
     /// Signalled when a job thread has completely finished.
     idle: Condvar,
+    /// Signalled when the next job may be admitted, and by `shutdown`.
+    turn: Condvar,
     converter: Arc<dyn Converter>,
     notify: Arc<dyn Fn() + Send + Sync>,
 }
@@ -151,16 +161,21 @@ struct Shared {
 struct Inner {
     /// Accepted jobs not started yet, oldest first.
     waiting: VecDeque<(JobId, JobSpec)>,
-    /// Jobs holding a slot, with the token that cancels them.
+    /// Jobs holding a slot (being admitted or converting), with the token that cancels them.
     running: HashMap<JobId, CancelToken>,
     /// [`reservation_key`]s of the output paths of running jobs, so that parallel jobs never
-    /// pick the same name.
+    /// pick the same name. Only the job whose turn it is adds to it.
     reserved: HashSet<String>,
     parallelism: usize,
     /// Set by `shutdown`: nothing starts any more.
     closed: bool,
     /// Job threads that have not finished yet (their last `notify` included).
     workers: usize,
+    /// Turn number handed to the next job thread.
+    next_ticket: u64,
+    /// Turn number of the job that is admitted next: jobs are admitted one at a time, in the
+    /// order their threads were created, which is the order of submission.
+    serving: u64,
     /// Events sent since the last `Shared::update` flushed the notifications.
     emitted: usize,
     events: Sender<JobEvent>,
@@ -210,40 +225,57 @@ impl Shared {
     }
 }
 
-/// Starts waiting jobs, oldest first, while a slot is free.
+/// Counts a job thread as alive until it is dropped, also when the thread unwinds (a panicking
+/// `notify`, say), so that `shutdown` can never wait for a thread that is gone.
+struct WorkerGuard(Arc<Shared>);
+
+impl Drop for WorkerGuard {
+    fn drop(&mut self) {
+        self.0.lock().workers -= 1;
+        // Only now, with the thread's last `notify` done, may `shutdown` consider it gone.
+        self.0.idle.notify_all();
+    }
+}
+
+/// Gives a thread to waiting jobs, oldest first, while a slot is free.
 fn pump(shared: &Arc<Shared>, inner: &mut Inner) {
     while !inner.closed && inner.running.len() < inner.parallelism {
         let Some((id, spec)) = inner.waiting.pop_front() else {
             break;
         };
-        if !spec.destination.is_dir() {
-            inner.emit(JobEvent::Failed {
-                id,
-                error: JobError::DestinationMissing,
-            });
-            continue;
-        }
         start(shared, inner, id, spec);
     }
 }
 
-/// Reserves the output path of `spec`, announces the job and runs it on its own thread.
+/// Takes a slot for the job and runs it on its own thread, which admits it and converts it.
 fn start(shared: &Arc<Shared>, inner: &mut Inner, id: JobId, spec: JobSpec) {
-    let stem = spec.input.file_stem().unwrap_or(OsStr::new("output"));
-    let output = next_free_path(
-        &spec.destination,
-        stem,
-        spec.format.extension(),
-        |candidate| candidate.exists() || inner.reserved.contains(&reservation_key(candidate)),
-    );
     let cancel = CancelToken::new();
-    inner.reserved.insert(reservation_key(&output));
-    inner.running.insert(id, cancel.clone());
-    inner.emit(JobEvent::Started {
-        id,
-        output: output.clone(),
-    });
+    let ticket = inner.next_ticket;
+    let (worker, token) = (Arc::clone(shared), cancel.clone());
+    let spawned = thread::Builder::new()
+        .name(format!("convert-{}", id.0))
+        .spawn(move || {
+            let alive = WorkerGuard(worker);
+            run_job(&alive.0, ticket, id, spec, &token);
+        });
+    match spawned {
+        Ok(_) => {
+            inner.next_ticket += 1;
+            inner.workers += 1;
+            inner.running.insert(id, cancel);
+        }
+        Err(error) => inner.emit(JobEvent::Failed {
+            id,
+            error: JobError::Conversion(ConversionError::Spawn(error.to_string())),
+        }),
+    }
+}
 
+/// Body of a job thread: get admitted, convert, report, free the slot and start the next job.
+fn run_job(shared: &Arc<Shared>, ticket: u64, id: JobId, spec: JobSpec, cancel: &CancelToken) {
+    let Some(output) = admit(shared, ticket, id, &spec) else {
+        return;
+    };
     let request = ConversionRequest {
         input: spec.input,
         output,
@@ -252,28 +284,9 @@ fn start(shared: &Arc<Shared>, inner: &mut Inner, id: JobId, spec: JobSpec) {
         target_pages: spec.target_pages,
         password: spec.password,
     };
-    let reserved = request.output.clone();
-    let worker = Arc::clone(shared);
-    let spawned = thread::Builder::new()
-        .name(format!("convert-{}", id.0))
-        .spawn(move || run_job(&worker, id, &request, &cancel));
-    match spawned {
-        Ok(_) => inner.workers += 1,
-        Err(error) => {
-            inner.release(id, &reserved);
-            inner.emit(JobEvent::Failed {
-                id,
-                error: JobError::Conversion(ConversionError::Spawn(error.to_string())),
-            });
-        }
-    }
-}
-
-/// Body of a job thread: convert, report, free the slot and start the next waiting job.
-fn run_job(shared: &Arc<Shared>, id: JobId, request: &ConversionRequest, cancel: &CancelToken) {
     // A panicking converter must not leave the slot taken forever (shutdown would hang).
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
-        shared.converter.convert(request, cancel)
+        shared.converter.convert(&request, cancel)
     }))
     .unwrap_or_else(|_| {
         Err(ConversionError::Failed {
@@ -297,10 +310,63 @@ fn run_job(shared: &Arc<Shared>, id: JobId, request: &ConversionRequest, cancel:
         });
         pump(shared, inner);
     });
+}
 
-    // Only now, with the last `notify` done, may `shutdown` consider this thread gone.
-    shared.lock().workers -= 1;
-    shared.idle.notify_all();
+/// Admits the job once every earlier job was admitted: checks that the destination is still a
+/// folder, reserves the output path and announces [`JobEvent::Started`], or fails the job with
+/// [`JobError::DestinationMissing`].
+///
+/// Admission is one job at a time, in submission order, so `Started` events and numbered names
+/// follow that order. The file system is probed with no lock held, because it can be slow (a
+/// network share): that delays the admission of the later jobs, never a caller of the queue.
+/// Returns the reserved path, or `None` when the job ended here or the queue was shut down.
+fn admit(shared: &Arc<Shared>, ticket: u64, id: JobId, spec: &JobSpec) -> Option<PathBuf> {
+    let reserved = {
+        let inner = shared.lock();
+        let inner = shared
+            .turn
+            .wait_while(inner, |inner| !inner.closed && inner.serving != ticket)
+            .unwrap_or_else(PoisonError::into_inner);
+        if inner.closed {
+            return None;
+        }
+        inner.reserved.clone()
+    };
+
+    // Nobody else reserves a path during our turn, and a path released meanwhile only costs a
+    // harmless numeric suffix: the snapshot is enough to pick a path that is still free.
+    let output = spec.destination.is_dir().then(|| {
+        let stem = spec.input.file_stem().unwrap_or(OsStr::new("output"));
+        next_free_path(
+            &spec.destination,
+            stem,
+            spec.format.extension(),
+            |candidate| candidate.exists() || reserved.contains(&reservation_key(candidate)),
+        )
+    });
+
+    shared.update(|shared, inner| {
+        if inner.closed {
+            return None;
+        }
+        inner.serving += 1;
+        shared.turn.notify_all();
+        let Some(output) = output else {
+            inner.running.remove(&id);
+            inner.emit(JobEvent::Failed {
+                id,
+                error: JobError::DestinationMissing,
+            });
+            pump(shared, inner);
+            return None;
+        };
+        inner.reserved.insert(reservation_key(&output));
+        inner.emit(JobEvent::Started {
+            id,
+            output: output.clone(),
+        });
+        Some(output)
+    })
 }
 
 #[cfg(test)]
@@ -317,6 +383,10 @@ mod tests {
 
     /// Generous upper bound for anything that should happen "soon" on a loaded machine.
     const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// Duration of a job that must still be running when the test is done with it (shutdown
+    /// cancels it at once).
+    const LONG_JOB_MS: u64 = 60_000;
 
     /// Converter double: sleeps `delay` (honouring cancellation), then writes the output or fails.
     #[derive(Default)]
@@ -457,6 +527,27 @@ mod tests {
             .collect()
     }
 
+    fn started_outputs(events: &[JobEvent]) -> Vec<(u64, PathBuf)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                JobEvent::Started { id, output } => Some((id.0, output.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Runs `queue.shutdown()` on another thread so that a hang fails the test instead of
+    /// blocking it.
+    fn shutdown_within_patience(queue: Queue) {
+        let (done_tx, done) = mpsc::channel();
+        thread::spawn(move || {
+            queue.shutdown();
+            let _ = done_tx.send(());
+        });
+        done.recv_timeout(PATIENCE).expect("shutdown hung");
+    }
+
     #[test]
     fn starts_in_fifo_order() {
         let dir = tempfile::tempdir().unwrap();
@@ -508,6 +599,33 @@ mod tests {
         collect(&rx, 4);
 
         assert_eq!(converter.max_seen(), 3);
+        queue.shutdown();
+    }
+
+    #[test]
+    fn raising_parallelism_starts_the_waiting_jobs_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let converter = Arc::new(FakeConverter::new(LONG_JOB_MS));
+        let (queue, rx) = queue_of(&converter, 1);
+        for n in 1..=4 {
+            let input = dir.path().join(format!("job{n}.pdf"));
+            queue.submit(JobId(n), spec(&input, dir.path()));
+        }
+        let first = rx.recv_timeout(PATIENCE).unwrap();
+        assert!(matches!(first, JobEvent::Started { id: JobId(1), .. }));
+
+        queue.set_parallelism(3);
+
+        let second = rx.recv_timeout(PATIENCE).unwrap();
+        let third = rx.recv_timeout(PATIENCE).unwrap();
+        assert!(
+            matches!(second, JobEvent::Started { id: JobId(2), .. }),
+            "got {second:?}"
+        );
+        assert!(
+            matches!(third, JobEvent::Started { id: JobId(3), .. }),
+            "got {third:?}"
+        );
         queue.shutdown();
     }
 
@@ -670,6 +788,61 @@ mod tests {
         assert_eq!(outputs, expected);
         assert!(outputs.iter().all(|p| p.exists()));
         assert_eq!(converter.max_seen(), 2, "the jobs must have overlapped");
+        queue.shutdown();
+    }
+
+    #[test]
+    fn parallel_jobs_with_the_same_stem_are_numbered_in_submission_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        fs::create_dir(&out).unwrap();
+        let converter = Arc::new(FakeConverter::new(200));
+        let (queue, rx) = queue_of(&converter, 3);
+        for (n, folder) in (1..).zip(["a", "b", "c"]) {
+            fs::create_dir(dir.path().join(folder)).unwrap();
+            let input = dir.path().join(folder).join("report.pdf");
+            queue.submit(JobId(n), spec(&input, &out));
+        }
+
+        let events = collect(&rx, 3);
+
+        assert_eq!(
+            started_outputs(&events),
+            vec![
+                (1, out.join("report.md")),
+                (2, out.join("report (1).md")),
+                (3, out.join("report (2).md")),
+            ]
+        );
+        assert_eq!(converter.max_seen(), 3, "the jobs must have overlapped");
+        queue.shutdown();
+    }
+
+    #[test]
+    fn a_failed_job_releases_its_output_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, out) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("out"),
+        );
+        for folder in [&a, &b, &out] {
+            fs::create_dir(folder).unwrap();
+        }
+        let failing = a.join("report.pdf");
+        let converter = Arc::new(FakeConverter::failing(10, &[failing.as_path()]));
+        let (queue, rx) = queue_of(&converter, 1);
+        queue.submit(JobId(1), spec(&failing, &out));
+        queue.submit(JobId(2), spec(&b.join("report.pdf"), &out));
+
+        let events = collect(&rx, 2);
+
+        // The failed job wrote nothing, so its name is free again for the next job.
+        assert_eq!(
+            started_outputs(&events),
+            vec![(1, out.join("report.md")), (2, out.join("report.md"))]
+        );
+        assert_eq!(succeeded_outputs(&events), vec![out.join("report.md")]);
         queue.shutdown();
     }
 
@@ -840,6 +1013,99 @@ mod tests {
             "2 Started, 2 terminal results, 1 DestinationMissing"
         );
         assert_eq!(notified.load(Ordering::SeqCst), events.len());
+    }
+
+    #[test]
+    fn shutdown_waits_for_the_last_notify_of_every_job_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let converter = Arc::new(FakeConverter::new(10));
+        let notified = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&notified);
+        let (queue, rx) = Queue::new(
+            Arc::clone(&converter) as Arc<dyn Converter>,
+            2,
+            Arc::new(move || {
+                // A sluggish callback: the events are long sent when it counts them.
+                thread::sleep(Duration::from_millis(100));
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        queue.submit(JobId(1), spec(&dir.path().join("a.pdf"), dir.path()));
+        queue.submit(JobId(2), spec(&dir.path().join("b.pdf"), dir.path()));
+
+        let mut events = collect(&rx, 2);
+        queue.shutdown();
+        events.extend(rx.try_iter());
+
+        assert_eq!(events.len(), 2 + 2);
+        assert_eq!(
+            notified.load(Ordering::SeqCst),
+            events.len(),
+            "shutdown returned while a job thread was still notifying"
+        );
+    }
+
+    #[test]
+    fn a_panicking_notify_does_not_wedge_shutdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let converter = Arc::new(FakeConverter::new(10));
+        let notify: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {
+            // Only the job threads panic, so that the caller's thread stays alive.
+            let on_job_thread = thread::current()
+                .name()
+                .is_some_and(|name| name.starts_with("convert-"));
+            assert!(!on_job_thread, "notify bug");
+        });
+        let (queue, _rx) = Queue::new(Arc::clone(&converter) as Arc<dyn Converter>, 1, notify);
+        queue.submit(JobId(1), spec(&dir.path().join("a.pdf"), dir.path()));
+
+        shutdown_within_patience(queue); // the job thread died unwinding out of `notify`
+    }
+
+    #[test]
+    fn starting_jobs_never_runs_on_the_callers_thread() {
+        // Probing the destination and the output names can stall on a network share, so it must
+        // not happen on the caller's thread (the UI). The thread that produces an event is the
+        // one that calls `notify`, and it is also the one that probed.
+        let dir = tempfile::tempdir().unwrap();
+        let converter = Arc::new(FakeConverter::new(LONG_JOB_MS));
+        let threads = Arc::new(Mutex::new(Vec::new()));
+        let recorder = Arc::clone(&threads);
+        let (queue, rx) = Queue::new(
+            Arc::clone(&converter) as Arc<dyn Converter>,
+            1,
+            Arc::new(move || {
+                let name = thread::current().name().unwrap_or_default().to_owned();
+                recorder.lock().unwrap().push(name);
+            }),
+        );
+        queue.submit(JobId(1), spec(&dir.path().join("a.pdf"), dir.path()));
+        queue.submit(JobId(2), spec(&dir.path().join("b.pdf"), dir.path()));
+        queue.submit(
+            JobId(3),
+            spec(&dir.path().join("c.pdf"), &dir.path().join("missing")),
+        );
+        let first = rx.recv_timeout(PATIENCE).unwrap();
+        assert!(matches!(first, JobEvent::Started { id: JobId(1), .. }));
+
+        queue.set_parallelism(3); // starts jobs 2 and 3 from this thread
+        let second = rx.recv_timeout(PATIENCE).unwrap();
+        let third = rx.recv_timeout(PATIENCE).unwrap();
+        queue.shutdown();
+
+        assert!(matches!(second, JobEvent::Started { id: JobId(2), .. }));
+        assert_eq!(
+            third,
+            JobEvent::Failed {
+                id: JobId(3),
+                error: JobError::DestinationMissing
+            }
+        );
+        let threads = threads.lock().unwrap().clone();
+        assert!(
+            !threads.is_empty() && threads.iter().all(|name| name.starts_with("convert-")),
+            "events were produced on {threads:?}"
+        );
     }
 
     #[test]

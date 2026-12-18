@@ -219,7 +219,8 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
 5. **Output name.** `<destination>/<pdf stem>.<ext>` with `ext` = `md`,
    `txt` or `json`. If the file exists, use `<stem> (1).<ext>`,
    `<stem> (2).<ext>`, … Never overwrite. The name is reserved when the job
-   starts, so two parallel jobs never pick the same name.
+   starts (on the job's own thread, never on the UI thread, in submission
+   order), so two parallel jobs never pick the same name.
 6. **Failure.** Non-zero exit, spawn error, or a missing output file marks
    the job Failed with the stderr tail (last 20 lines). Other jobs continue.
    A partially written output file of a failed job is deleted.
@@ -234,7 +235,9 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
    so that killing it kills its whole process tree (a pip/npm launcher may
    start a second process): a process group on Linux, a Job Object on
    Windows (e.g. the `command-group` crate). Normal close and cancellation
-   are guaranteed; a crash of the app itself is best effort.
+   are guaranteed; a crash of the app itself is best effort. A descendant that
+   still holds the child's output pipes after the child ended is killed too,
+   never left behind as an orphan.
 
 ## 8. Architecture
 

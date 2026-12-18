@@ -5,15 +5,16 @@
 //! (`key=value` lines): `help=llvm`, `models=installed|incomplete|missing`,
 //! `pull=fail|sleep` (`sleep` prints the progress, then waits as long as a `SLEEP` input does
 //! before installing the model). `lit parse` reacts to the (trimmed) content of its input file:
-//! `FAIL`, `SLEEP`, `NOOUT`, anything else succeeds. It rejects a `--password` followed by a
-//! separate value that starts with `-`, as the real CLI does.
+//! `FAIL`, `SLEEP`, `TREE` (like `SLEEP`, after starting a grandchild process), `NOOUT`, anything
+//! else succeeds. It rejects a `--password` followed by a separate value that starts with `-`, as
+//! the real CLI does.
 
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
-use std::process::ExitCode;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
 use std::thread;
 use std::time::Duration;
 
@@ -24,6 +25,9 @@ const NO_MODEL: &str = "No model packages installed (try `lit models pull ocria-
 
 /// How long `lit parse` pretends to work on a `SLEEP` input, and `lit models pull` with `pull=sleep`.
 const SLEEP_SECONDS: u64 = 30;
+
+/// How long the grandchild of a `TREE` input lives before it leaves its `.late` file.
+const GRANDCHILD_MILLIS: u64 = 1_500;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
@@ -48,6 +52,7 @@ fn run(args: &[OsString]) -> io::Result<u8> {
         ["models", "list", ..] => models_list(),
         ["models", "pull", "ocria-nano"] => models_pull(),
         ["parse", ..] => parse(&args[1..]),
+        ["grandchild", ..] => grandchild(&args[1..]),
         _ => {
             eprintln!("fake-lit: unsupported arguments {words:?}");
             Ok(64)
@@ -162,6 +167,19 @@ fn parse(args: &[OsString]) -> io::Result<u8> {
             thread::sleep(Duration::from_secs(SLEEP_SECONDS));
             Ok(0)
         }
+        "TREE" => {
+            let started = Path::new(output).with_extension("started");
+            let late = Path::new(output).with_extension("late");
+            let mut child = Command::new(env::current_exe()?)
+                .arg("grandchild")
+                .arg(&started)
+                .arg(&late)
+                .spawn()?;
+            fs::write(output, "partial")?;
+            thread::sleep(Duration::from_secs(SLEEP_SECONDS));
+            child.wait()?;
+            Ok(0)
+        }
         "NOOUT" => Ok(0),
         _ => {
             let listing: String = args
@@ -172,4 +190,16 @@ fn parse(args: &[OsString]) -> io::Result<u8> {
             Ok(0)
         }
     }
+}
+
+/// `grandchild <started> <late>`: marks that it runs, then leaves `late` after a while, which
+/// it only does when nobody killed it first.
+fn grandchild(args: &[OsString]) -> io::Result<u8> {
+    let [started, late] = args else {
+        return Err(io::Error::other("grandchild: expects <started> <late>"));
+    };
+    fs::write(started, "")?;
+    thread::sleep(Duration::from_millis(GRANDCHILD_MILLIS));
+    fs::write(late, "")?;
+    Ok(0)
 }

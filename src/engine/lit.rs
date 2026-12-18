@@ -99,7 +99,6 @@ fn remove_partial_output(path: &Path) {
 mod tests {
     use super::*;
     use crate::format::OutputFormat;
-    use std::ffi::OsString;
 
     fn req(
         input: &str,

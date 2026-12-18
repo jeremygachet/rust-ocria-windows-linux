@@ -105,7 +105,7 @@ L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que l
 
 `run_cancellable`, dans `src/engine/process.rs`, lance chaque processus enfant, `lit parse` comme `lit models pull`, par le crate `command-group` : un groupe de processus sous Linux, un objet Job sous Windows. Tuer l'enfant tue donc toute son arborescence, ce qui compte parce que les lanceurs npm et pip de `lit` peuvent démarrer un second processus. Sous Windows, l'enfant est en outre créé sans fenêtre de console, pour qu'une application graphique n'en fasse pas clignoter une à chaque conversion.
 
-Cet exécuteur ferme l'entrée standard (redirigée vers le périphérique nul), lit la sortie standard et la sortie d'erreur sur deux threads, garde les 20 dernières lignes d'erreur dans un tampon circulaire et interroge `try_wait` toutes les 50 ms. Quand le `CancelToken` est activé, il tue le groupe et attend sa fin. Une fois le processus terminé, il attend au plus 2 secondes que les tubes se ferment, pour qu'un descendant qui garde un tube ouvert ne le bloque pas. `LitConverter::convert` interprète ensuite le résultat :
+Cet exécuteur ferme l'entrée standard (redirigée vers le périphérique nul), lit la sortie standard et la sortie d'erreur sur deux threads, garde les 20 dernières lignes d'erreur dans un tampon circulaire et interroge `try_wait` toutes les 50 ms. Quand le `CancelToken` est activé, il tue le groupe et attend sa fin. Une fois le processus terminé, il attend au plus 2 secondes que les tubes se ferment (200 ms après une annulation, où les tubes se ferment aussitôt), pour qu'un descendant qui garde un tube ouvert ne le bloque pas. Si un tube est encore ouvert à ce moment, l'exécuteur tue le groupe, afin que ce descendant ne reste pas en orphelin, et renvoie la sortie standard lue jusque-là. Un processus qui a quitté le groupe de lui-même échappe à cette mort. `LitConverter::convert` interprète ensuite le résultat :
 
 | Résultat | Conséquence |
 |---|---|
@@ -124,16 +124,22 @@ La fermeture de la fenêtre et l'annulation nettoient de façon garantie ; si l
 - `running` : une table qui associe l'identifiant du job à son `CancelToken`.
 - `reserved` : l'ensemble des chemins de sortie réservés par les jobs en cours, stockés en minuscules pour que `Report.md` et `report.md` comptent comme un seul fichier (c'est le cas sous Windows et macOS).
 - `parallelism`, un drapeau `closed` et le nombre de threads de job encore actifs, que `shutdown` attend.
+- `next_ticket` et `serving`, deux compteurs qui mettent l'admission des jobs dans l'ordre de soumission (voir plus bas).
 
-Une fonction privée, `pump()`, s'exécute après chaque soumission, chaque fin de job et chaque `set_parallelism`. Tant que moins de jobs tournent que `parallelism`, elle retire la tête de `waiting`. Pour chaque job, elle vérifie que la destination est toujours un dossier ; sinon elle envoie `Failed` avec `JobError::DestinationMissing` et passe au suivant. Sinon, elle choisit le chemin de sortie avec `next_free_path`, en considérant un chemin comme pris s'il existe sur le disque ou figure dans `reserved`, le réserve, envoie `Started` et lance un thread qui appelle le convertisseur. Un convertisseur qui panique est signalé comme un job en échec et ne bloque pas la place. Quand le thread rend la main, il libère la réservation, retire le job de `running`, envoie `Succeeded`, `Failed` ou `Cancelled` et relance `pump()` ; la fermeture `notify` est ensuite appelée une fois pour chaque événement émis.
+Une fonction privée, `pump()`, s'exécute après chaque soumission, chaque fin de job et chaque `set_parallelism`. Tant que moins de jobs tournent que `parallelism`, elle retire la tête de `waiting`, réserve une place au job et lance un thread pour lui, avec le numéro de ticket suivant. `pump()` ne touche jamais au système de fichiers : l'appelant de `submit` et de `set_parallelism`, c'est-à-dire le thread de l'interface, n'attend donc jamais un disque.
+
+Le thread du job attend d'abord son tour : les jobs sont admis un par un, dans l'ordre des tickets. L'admission vérifie que la destination est toujours un dossier ; sinon elle envoie `Failed` avec `JobError::DestinationMissing` et libère la place. Sinon, elle choisit le chemin de sortie avec `next_free_path`, en considérant un chemin comme pris s'il existe sur le disque ou figure dans `reserved`, le réserve et envoie `Started`. Le système de fichiers est interrogé sans verrou, et seul le job dont c'est le tour réserve un nom : la réservation n'a donc pas besoin d'une seconde vérification. Le thread appelle ensuite le convertisseur. Un convertisseur qui panique est signalé comme un job en échec et ne bloque pas la place. Quand le convertisseur rend la main, le thread libère la réservation, retire le job de `running`, envoie `Succeeded`, `Failed` ou `Cancelled` et relance `pump()` ; la fermeture `notify` est ensuite appelée une fois pour chaque événement émis. Une petite garde compte chaque thread de job et le décompte quand il se termine, y compris s'il est interrompu par une panique : `shutdown` n'attend ainsi jamais un thread qui n'existe plus.
 
 Conséquences :
 
-- Les jobs démarrent strictement dans l'ordre FIFO, et jamais plus de `parallelism` à la fois.
+- Les jobs démarrent strictement dans l'ordre FIFO, événements `Started` et noms numérotés compris, et jamais plus de `parallelism` à la fois.
 - La réservation du nom au démarrage du job fait que deux jobs parallèles pour `a/report.pdf` et `b/report.pdf` obtiennent `report.md` et `report (1).md`. La comparaison ignore la casse, car `lit` n'écrit sa sortie qu'à la toute fin et le système de fichiers ne peut pas encore être interrogé ; sous Linux, cela coûte un numéro sans conséquence dans le cas rare de deux jobs en cours dont les noms ne diffèrent que par la casse.
 - Un job en échec n'arrête pas les autres.
 - `set_parallelism` est le seul réglage que la file lit en continu. Tout le reste est copié dans le `JobSpec` à l'ajout du fichier.
-- `shutdown` abandonne les jobs en attente, annule ceux qui tournent et ne rend la main qu'une fois leurs threads terminés.
+- `shutdown` abandonne les jobs en attente, annule ceux qui tournent et ne rend la main qu'une fois leurs threads terminés. Un job qui attend encore son admission est abandonné sans événement.
+- Un partage réseau lent ou injoignable retarde l'admission des jobs placés derrière lui, puisqu'ils attendent leur tour, et `shutdown` attend l'appel au système de fichiers resté bloqué, qu'aucun code ne peut interrompre. La fenêtre, elle, reste réactive.
+
+L'admission des fichiers fait exception à la règle « pas de système de fichiers sur le thread de l'interface ». `AppState::add_files` appelle `intake`, qui teste chaque chemin déposé (`is_dir`) et le résout avec `fs::canonicalize`, car les lignes et l'avis « fichiers ignorés » doivent exister dès que le dépôt est traité. Déposer des fichiers depuis un partage réseau injoignable peut donc figer la fenêtre jusqu'à la réponse du système de fichiers. Rendre l'admission asynchrone changerait le contrat de `add_files` pour un cas rare ; c'est donc une limite connue.
 
 Chaque événement est suivi d'un appel à `notify()`. L'interface fournit une fermeture qui appelle `ctx.request_repaint()` ; la fenêtre se met ainsi à jour sans action de l'utilisateur. L'interface vide le canal d'événements à chaque image et applique chaque événement à `AppState`.
 
@@ -186,8 +192,8 @@ Le dépôt définit un alias Cargo dans `.cargo/config.toml` : `cargo t` exécu
 | Couche | Ce qu'elle couvre |
 |---|---|
 | Tests unitaires | Format, réglages, admission des fichiers, chemins de sortie, `build_args`, réducteurs d'`AppState`, i18n, visite guidée |
-| Tests de la file | Un `Converter` factice prouve l'ordre FIFO, le plafond de parallélisme, l'isolation des échecs, la réservation des noms, l'annulation et les changements de parallélisme à chaud |
-| Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou attend ; les tests vérifient les chemins Unicode, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement et l'annulation en moins de 2 secondes |
+| Tests de la file | Un `Converter` factice prouve l'ordre FIFO, le plafond de parallélisme, l'isolation des échecs, la réservation des noms (y compris après un échec), l'annulation, les changements de parallélisme à chaud, que le démarrage d'un job se fait sur le thread du job, et que `shutdown` attend le dernier `notify` de chaque thread |
+| Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou attend ; les tests vérifient les chemins Unicode, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement, l'annulation en moins de 2 secondes et le fait qu'une annulation tue aussi un processus petit-enfant |
 | Tests de la mise en place | Détection de `lit`, imitation du `lit` de LLVM, états du modèle et téléchargement |
 | Tests d'interface | `egui_kittest` affiche `show` à partir d'un `UiModel` et contrôle les widgets, le bandeau, le menu, les réglages, l'aide et la visite ; `ui_app.rs` pilote aussi `OcriaApp` de bout en bout avec `fake-lit` |
 | `lit` réel | Un test marqué `#[ignore]` convertit un PDF d'exemple avec un vrai `lit` et le modèle s'ils sont installés ; sinon il s'ignore lui-même |
@@ -232,7 +238,7 @@ Appeler la ligne de commande allège la compilation, permet de suivre les mises 
 
 ### Comment les tests s'exécutent-ils sans LiteParse ni le modèle ?
 
-La fonctionnalité `fake-lit` compile un petit exécutable qui répond à `--help`, `--version`, `models list`, `models pull ocria-nano` et `parse` comme le ferait `lit`. Un fichier `fake_lit.conf` placé à côté choisit le texte d'aide (LiteParse ou LLVM), l'état du modèle et le comportement du téléchargement ; `parse` réagit au contenu de son fichier d'entrée (`FAIL`, `SLEEP`, `NOOUT`, tout autre contenu réussit). Les tests le copient dans un dossier temporaire et pointent `LitConverter` ou les fonctions de mise en place vers cette copie. Seul le test facultatif sur le vrai `lit` a besoin du vrai outil.
+La fonctionnalité `fake-lit` compile un petit exécutable qui répond à `--help`, `--version`, `models list`, `models pull ocria-nano` et `parse` comme le ferait `lit`. Un fichier `fake_lit.conf` placé à côté choisit le texte d'aide (LiteParse ou LLVM), l'état du modèle et le comportement du téléchargement ; `parse` réagit au contenu de son fichier d'entrée (`FAIL`, `SLEEP`, `TREE` qui attend après avoir lancé un processus petit-enfant, `NOOUT`, tout autre contenu réussit). Les tests le copient dans un dossier temporaire et pointent `LitConverter` ou les fonctions de mise en place vers cette copie. Seul le test facultatif sur le vrai `lit` a besoin du vrai outil.
 
 ### Comment ajouter ou modifier un texte de l'interface ?
 

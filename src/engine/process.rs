@@ -22,6 +22,10 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 /// descendant that outlives it and keeps a pipe open must not hang the caller.
 const PIPE_DRAIN_GRACE: Duration = Duration::from_secs(2);
 
+/// The same wait after a cancellation, and after the group was killed because the pipes stayed
+/// open: the pipes close as soon as the kill lands, so little is lost by not waiting longer.
+const SHORT_DRAIN_GRACE: Duration = Duration::from_millis(200);
+
 /// What a finished (or cancelled) child process left behind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProcessOutcome {
@@ -61,9 +65,6 @@ pub fn run_cancellable(
     let mut tail = VecDeque::with_capacity(STDERR_TAIL_LINES);
     let mut cancelled = false;
     let status = loop {
-        while let Ok(line) = stderr_rx.try_recv() {
-            push_line(&mut tail, line, &mut on_stderr_line);
-        }
         if cancel.is_cancelled() {
             cancelled = true;
             // Best effort: the group may have exited on its own just now.
@@ -74,7 +75,9 @@ pub fn run_cancellable(
             Ok(Some(status)) => break status,
             Ok(None) => {}
             Err(e) => {
+                // The state is unknown: do not leave the group behind, and reap it.
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err(e);
             }
         }
@@ -87,19 +90,33 @@ pub fn run_cancellable(
     };
 
     // The process is gone: collect what is left in the pipes.
-    let deadline = Instant::now() + PIPE_DRAIN_GRACE;
-    while let Ok(line) = stderr_rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-    {
-        push_line(&mut tail, line, &mut on_stderr_line);
+    let mut stdout = Vec::new();
+    let mut collect = |grace: Duration| {
+        let deadline = Instant::now() + grace;
+        let stderr_closed = drain(&stderr_rx, deadline, |line| {
+            push_line(&mut tail, line, &mut on_stderr_line);
+        });
+        let stdout_closed = drain(&stdout_rx, deadline, |chunk| stdout.extend(chunk));
+        stderr_closed && stdout_closed
+    };
+    let drained = collect(if cancelled {
+        SHORT_DRAIN_GRACE
+    } else {
+        PIPE_DRAIN_GRACE
+    });
+    // After a cancellation the group is already dead: a pipe still open belongs to a process
+    // that left it, which no kill of the group can reach.
+    if !drained && !cancelled {
+        // A descendant outlived the process and still holds a pipe: it must not stay behind as
+        // an orphan. Best effort, then take what the pipes still hold.
+        let _ = child.kill();
+        collect(SHORT_DRAIN_GRACE);
     }
-    let stdout = stdout_rx
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .unwrap_or_default();
 
     Ok(ProcessOutcome {
         code: status.code(),
         success: status.success() && !cancelled,
-        stdout,
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr_tail: tail.into(),
         cancelled,
     })
@@ -131,15 +148,41 @@ fn push_line(tail: &mut VecDeque<String>, line: String, on_line: &mut impl FnMut
     tail.push_back(line);
 }
 
-/// Reads all of stdout on a thread; the text arrives once the pipe closes.
-fn read_stdout(pipe: Option<ChildStdout>) -> Receiver<String> {
+/// Hands every item `rx` yields to `on_item`, until `rx` disconnects or `deadline` passes.
+///
+/// Returns whether `rx` disconnected, that is whether its reader reached the end of its pipe.
+fn drain<T>(rx: &Receiver<T>, deadline: Instant, mut on_item: impl FnMut(T)) -> bool {
+    loop {
+        match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(item) => on_item(item),
+            Err(RecvTimeoutError::Timeout) => return false,
+            Err(RecvTimeoutError::Disconnected) => return true,
+        }
+    }
+}
+
+/// Reads all of stdout on a thread; the bytes arrive in chunks, as they are read.
+///
+/// Chunks, rather than one final buffer, so that what was read before a descendant kept the pipe
+/// open is not lost.
+fn read_stdout(pipe: Option<ChildStdout>) -> Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     if let Some(mut pipe) = pipe {
         thread::spawn(move || {
-            let mut bytes = Vec::new();
-            // On a read error the bytes read so far are still worth reporting.
-            let _ = pipe.read_to_end(&mut bytes);
-            let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+            let mut buffer = [0_u8; 8192];
+            loop {
+                match pipe.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(buffer[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    // On a read error the bytes read so far are still worth reporting.
+                    Err(_) => break,
+                }
+            }
         });
     }
     rx
@@ -209,6 +252,19 @@ mod tests {
     }
 
     #[test]
+    fn a_process_that_closes_stderr_early_is_still_waited_for() {
+        let outcome = run_cancellable(
+            sh("exec 2>&-; sleep 0.3; echo done"),
+            &CancelToken::new(),
+            |_| {},
+        )
+        .expect("sh runs");
+        assert_eq!(outcome.stdout, "done\n");
+        assert!(outcome.success);
+        assert!(outcome.stderr_tail.is_empty());
+    }
+
+    #[test]
     fn missing_program_is_an_io_error() {
         let result = run_cancellable(
             Command::new("/definitely/not/a/program"),
@@ -258,5 +314,106 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!is_running(pid), "the grandchild survived the cancellation");
+    }
+
+    /// Cancels `token` after `after`, so that a regression that hangs a test fails it instead.
+    fn cancel_after(token: &CancelToken, after: Duration) {
+        let token = token.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(after);
+            token.cancel();
+        });
+    }
+
+    #[test]
+    fn a_lot_of_output_on_both_pipes_does_not_deadlock() {
+        // Each stream is far beyond a pipe buffer (64 KiB on Linux): a runner that read one
+        // pipe at a time would block the child on the other one forever.
+        let line = "0123456789012345678901234567890123456789";
+        let script = format!("yes {line} | head -n 3000; yes {line} | head -n 3000 >&2");
+        let cancel = CancelToken::new();
+        cancel_after(&cancel, Duration::from_secs(30));
+
+        let outcome = run_cancellable(sh(&script), &cancel, |_| {}).expect("sh runs");
+
+        assert!(!outcome.cancelled, "the runner deadlocked");
+        assert!(outcome.success);
+        assert_eq!(outcome.stdout.len(), 3000 * (line.len() + 1));
+        assert_eq!(outcome.stderr_tail.len(), STDERR_TAIL_LINES);
+        assert!(outcome.stderr_tail.iter().all(|l| l == line));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_descendant_holding_a_pipe_is_killed_and_the_stdout_read_so_far_is_kept() {
+        // The shell exits at once but leaves a `sleep` that keeps both pipes open: after the
+        // drain grace the runner must neither wait for it nor leave it running.
+        let script = "echo partial; sleep 30 & echo $!; exit 0";
+        let began = Instant::now();
+
+        let outcome = run_cancellable(sh(script), &CancelToken::new(), |_| {}).expect("sh runs");
+
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "waited for the descendant"
+        );
+        assert!(outcome.success);
+        assert!(!outcome.cancelled);
+        assert!(
+            outcome.stdout.starts_with("partial\n"),
+            "stdout lost: {:?}",
+            outcome.stdout
+        );
+        let pid: u32 = outcome
+            .stdout
+            .lines()
+            .nth(1)
+            .and_then(|line| line.parse().ok())
+            .expect("descendant pid on stdout");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while is_running(pid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !is_running(pid),
+            "the descendant outlived the runner (orphan)"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cancelling_does_not_wait_the_long_grace_for_a_process_that_escaped_the_group() {
+        // `setsid` puts a `sleep` in its own session, out of reach of the group kill, and it
+        // keeps the pipes open. It reports in only once it has left the group. The caller asked
+        // to cancel: it must get control back quickly.
+        let script = "setsid sh -c 'echo $$; echo escaped >&2; exec sleep 30' & wait";
+        let cancel = CancelToken::new();
+        let trigger = cancel.clone();
+        let cancelled_at = std::cell::Cell::new(None);
+        let outcome = run_cancellable(sh(script), &cancel, |line| {
+            if line == "escaped" {
+                cancelled_at.set(Some(Instant::now()));
+                trigger.cancel();
+            }
+        })
+        .expect("sh runs");
+        let waited = cancelled_at.get().map(|at| at.elapsed());
+
+        // Clean up the escapee before asserting anything.
+        let pid = outcome.stdout.trim().parse::<u32>();
+        if let Ok(pid) = pid {
+            let _ = Command::new("kill").arg(pid.to_string()).status();
+        }
+        assert!(outcome.cancelled);
+        assert!(!outcome.success);
+        assert!(
+            pid.is_ok(),
+            "stdout read so far is lost: {:?}",
+            outcome.stdout
+        );
+        assert!(
+            waited.is_some_and(|w| w < Duration::from_millis(1500)),
+            "returned {waited:?} after the cancellation"
+        );
     }
 }

@@ -154,3 +154,39 @@ fn cancel_kills_quickly_and_removes_partial_output() {
     );
     assert!(!output.exists());
 }
+
+#[test]
+fn cancel_kills_the_whole_process_tree() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let lit = support::fake_lit_in(dir.path(), "");
+    let input = input_with(dir.path(), "tree.pdf", "TREE");
+    let output = dir.path().join("tree.md");
+    // Fake lit starts a grandchild that writes `.started` at once and `.late` 1.5 s later,
+    // unless it was killed in between.
+    let (started, late) = (
+        output.with_extension("started"),
+        output.with_extension("late"),
+    );
+
+    let cancel = CancelToken::new();
+    let canceller = {
+        let cancel = cancel.clone();
+        let started = started.clone();
+        thread::spawn(move || {
+            // Bounded wait: the machine may be loaded.
+            let give_up = Instant::now() + Duration::from_secs(20);
+            while !started.exists() && Instant::now() < give_up {
+                thread::sleep(Duration::from_millis(20));
+            }
+            cancel.cancel();
+        })
+    };
+
+    let result = LitConverter::new(lit).convert(&request(input, output), &cancel);
+    canceller.join().expect("canceller thread");
+    thread::sleep(Duration::from_millis(3_000));
+
+    assert_eq!(result, Err(ConversionError::Cancelled));
+    assert!(started.exists(), "the grandchild never ran");
+    assert!(!late.exists(), "the grandchild survived the cancellation");
+}
