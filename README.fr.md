@@ -132,6 +132,10 @@ OCRia-nano Desktop n'a pas été testé sous macOS. Les plateformes prises en ch
 
 L'application arrête tous les processus `lit` en cours, avec ceux qu'ils ont lancés, supprime les fichiers de sortie incomplets et abandonne les fichiers en attente. Elle arrête aussi une installation de LiteParse ou un téléchargement du modèle en cours. Aucune confirmation n'est demandée.
 
+## Claude peut-il utiliser OCRia-nano ?
+
+Oui, dans Claude Code, avec le plugin de ce dépôt : `/plugin marketplace add jeremygachet/rust-ocria-windows-linux`, puis `/plugin install ocria-nano@jeremygachet`. Il appelle `lit` directement et n'a pas besoin de l'application. Voir la [page du plugin](plugins/ocria-nano/README.fr.md).
+
 ## Documentation
 
 - [Guide d'utilisation](docs/user-guide.fr.md) : installation, premier lancement, conversion, réglages, dépannage.

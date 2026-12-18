@@ -12,6 +12,19 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  plugin:
+    name: Claude plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the conversion script
+        run: node --test plugins/ocria-nano/tests/convert.test.mjs
+
   build:
     name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
