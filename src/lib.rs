@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod engine;
 pub mod format;
 pub mod i18n;
 pub mod intake;

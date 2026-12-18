@@ -14,8 +14,14 @@ path = "src/lib.rs"
 name = "ocria-nano-desktop"
 path = "src/main.rs"
 
+# Test-only stand-in for the `lit` CLI; built only with the `fake-lit` feature.
+[[bin]]
+name = "fake-lit"
+path = "src/bin/fake_lit.rs"
+required-features = ["fake-lit"]
+
 [features]
-# Enables the `fake-lit` test executable (added in a later task); never shipped.
+# Enables the `fake-lit` test executable used by the integration tests; never shipped.
 fake-lit = []
 
 [dependencies]
