@@ -1,7 +1,7 @@
 //! The demo tour overlay and the first-launch behaviour, driven by `egui_kittest` (no real window).
 
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -262,9 +262,24 @@ fn app(settings: Settings, dir: &TempDir) -> Harness<'static, OcriaApp> {
         settings,
         Some(dir.path().join("settings.toml")),
     );
-    Harness::builder()
+    let mut harness = Harness::builder()
         .with_size(egui::vec2(560.0, 640.0))
-        .build_ui_state(|ui, app: &mut OcriaApp| app.update(ui), app)
+        .build_ui_state(|ui, app: &mut OcriaApp| app.update(ui), app);
+    wait_for_the_engine_check(&mut harness);
+    harness
+}
+
+/// Steps the app until the background engine check has reported, so no spinner keeps repainting.
+///
+/// The check runs on a thread whose speed depends on the machine (a slow `PATH` lookup on
+/// Windows), so tests that wait for the UI to settle must not race it.
+fn wait_for_the_engine_check(harness: &mut Harness<'static, OcriaApp>) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while harness.state().model().state.engine == EngineStatus::Checking {
+        assert!(Instant::now() < deadline, "the engine check never finished");
+        std::thread::sleep(Duration::from_millis(10));
+        harness.step();
+    }
 }
 
 fn saved_settings(dir: &TempDir) -> Settings {
