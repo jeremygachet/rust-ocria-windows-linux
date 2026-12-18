@@ -143,9 +143,10 @@ fn render(shot: &Shot) -> (u32, u32, Vec<u8>) {
 
 /// Writes an opaque RGBA image as an RGB PNG.
 fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) {
-    let rgb: Vec<u8> = rgba
-        .chunks_exact(4)
-        .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+    let (pixels, _) = rgba.as_chunks::<4>();
+    let rgb: Vec<u8> = pixels
+        .iter()
+        .flat_map(|&[red, green, blue, _]| [red, green, blue])
         .collect();
     let file = BufWriter::new(File::create(path).expect("create the image file"));
     let mut encoder = png::Encoder::new(file, width, height);
