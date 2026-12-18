@@ -2,7 +2,7 @@
 //! feature and never shipped.
 //!
 //! Behaviour is scripted by an optional `fake_lit.conf` next to the executable
-//! (`key=value` lines): `help=llvm`, `models=installed|incomplete|missing`,
+//! (`key=value` lines): `help=llvm|npm`, `models=installed|incomplete|missing`,
 //! `pull=fail|sleep` (`sleep` prints the progress, then waits as long as a `SLEEP` input does
 //! before installing the model). `lit parse` reacts to the (trimmed) content of its input file:
 //! `FAIL`, `SLEEP`, `TREE` (like `SLEEP`, after starting a grandchild process), `NOOUT`, anything
@@ -15,6 +15,9 @@
 //! makes it fail after 25 lines, `install=sleep` makes it start a grandchild and wait as long as a
 //! `SLEEP` input does; otherwise it installs LiteParse by copying itself as `lit` next to itself,
 //! like `cargo install` does into `<CARGO_HOME>/bin`.
+//!
+//! Copied as `node`, it stands in for Node.js running the npm package: it accepts only a `cli.js`
+//! that exists as its first argument, then answers the rest as `lit` does.
 
 use std::env;
 use std::ffi::OsString;
@@ -26,6 +29,8 @@ use std::thread;
 use std::time::Duration;
 
 const LIT_HELP: &str = "OSS document parsing tool (supports PDF, DOCX, XLSX, images, and more)";
+const NPM_HELP: &str = "Usage: liteparse [options] [command]\n\n\
+                        Fast, lightweight PDF and document parsing";
 const LLVM_HELP: &str = "lit - LLVM Integrated Tester";
 const MODEL_LINE: &str = "ocria-nano@1.5.2  55.0 MB  /models";
 const NO_MODEL: &str = "No model packages installed (try `lit models pull ocria-nano`).";
@@ -38,12 +43,26 @@ const GRANDCHILD_MILLIS: u64 = 3_000;
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
-    match run(&args) {
+    match without_script(&args).and_then(run) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             eprintln!("fake-lit: {error}");
             ExitCode::from(3)
         }
+    }
+}
+
+/// The arguments for `lit`: all of them, or those after the script when this is `node`.
+fn without_script(args: &[OsString]) -> io::Result<&[OsString]> {
+    if env::current_exe()?.file_stem() != Some("node".as_ref()) {
+        return Ok(args);
+    }
+    match args {
+        [script, rest @ ..] if script.to_string_lossy().ends_with("cli.js") => {
+            fs::metadata(script)?;
+            Ok(rest)
+        }
+        _ => Err(io::Error::other("node: expects the path of cli.js")),
     }
 }
 
@@ -101,6 +120,7 @@ fn conf_value(key: &str) -> io::Result<Option<String>> {
 fn help() -> io::Result<u8> {
     match conf_value("help")?.as_deref() {
         Some("llvm") => print_line(LLVM_HELP),
+        Some("npm") => print_line(NPM_HELP),
         _ => print_line(LIT_HELP),
     }
 }

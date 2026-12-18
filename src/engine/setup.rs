@@ -2,14 +2,17 @@
 //! `lit` test runner, and check or install the OCRia-nano model.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::CancelToken;
-use super::process::{ProcessOutcome, run_cancellable};
+use super::process::{ProcessOutcome, lit_command, run_cancellable};
 use super::search::SearchPlaces;
 
-/// Text that `lit --help` prints when `lit` is LiteParse (and not LLVM's test runner).
-const LITEPARSE_HELP_MARKER: &str = "OSS document parsing tool";
+/// Texts that `lit --help` prints when `lit` is LiteParse (and not LLVM's test runner): the first
+/// comes from the Rust build (`cargo install`), the second from the npm package.
+const LITEPARSE_HELP_MARKERS: [&str; 2] = [
+    "OSS document parsing tool",
+    "Fast, lightweight PDF and document parsing",
+];
 
 /// Name of the model package, as known to `lit models`.
 const MODEL_NAME: &str = "ocria-nano";
@@ -79,13 +82,16 @@ pub fn lit_candidates(configured: Option<&Path>, places: &SearchPlaces) -> Vec<P
     candidates
 }
 
-/// Checks that `program` is LiteParse: its `--help` carries the LiteParse
-/// marker. Then reads its version from `--version` (`lit 2.26.0` gives `2.26.0`).
+/// Checks that `program` is LiteParse: its `--help` carries one of the
+/// LiteParse markers. Then reads its version from `--version` (`lit 2.26.0` or `2.26.0`).
 pub fn probe_lit(program: &Path) -> LitStatus {
     let Ok(help) = run_quick(program, &["--help"]) else {
         return LitStatus::NotFound;
     };
-    if !help.stdout.contains(LITEPARSE_HELP_MARKER) {
+    if !LITEPARSE_HELP_MARKERS
+        .iter()
+        .any(|marker| help.stdout.contains(marker))
+    {
         return LitStatus::NotLiteParse(program.to_path_buf());
     }
     let version = run_quick(program, &["--version"])
@@ -148,10 +154,14 @@ pub fn pull_model(
     cancel: &CancelToken,
     on_line: impl FnMut(&str),
 ) -> Result<(), PullError> {
-    let command = lit_command(program, &["models", "pull", MODEL_NAME]);
-    let outcome = run_cancellable(command, cancel, on_line).map_err(|e| PullError {
-        message: format!("could not start lit: {}: {e}", program.display()),
-    })?;
+    let outcome = lit_command(program)
+        .and_then(|mut command| {
+            command.args(["models", "pull", MODEL_NAME]);
+            run_cancellable(command, cancel, on_line)
+        })
+        .map_err(|e| PullError {
+            message: format!("could not start lit: {}: {e}", program.display()),
+        })?;
     if outcome.cancelled {
         return Err(PullError {
             message: "cancelled".to_owned(),
@@ -199,15 +209,11 @@ pub fn detect_engine_in(
     (lit, ModelStatus::Missing)
 }
 
-fn lit_command(program: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(program);
-    command.args(args);
-    command
-}
-
 /// Runs a short, non-cancellable `lit` query to completion.
 fn run_quick(program: &Path, args: &[&str]) -> std::io::Result<ProcessOutcome> {
-    run_cancellable(lit_command(program, args), &CancelToken::new(), |_| {})
+    let mut command = lit_command(program)?;
+    command.args(args);
+    run_cancellable(command, &CancelToken::new(), |_| {})
 }
 
 /// The version out of a `lit --version` line such as `lit 2.26.0`.

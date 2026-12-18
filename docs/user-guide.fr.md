@@ -46,10 +46,17 @@ L'application apparaît alors dans le menu avec son icône. Sous Windows, l'icô
 
 ### Installer LiteParse
 
-Il y a deux possibilités.
+Il y a trois possibilités.
 
 - **Laisser l'application s'en charger.** Quand l'application ne trouve pas LiteParse au premier lancement, elle demande avant de faire quoi que ce soit ; la section suivante, « Que se passe-t-il au premier lancement ? », décrit la boîte de dialogue. Après votre clic sur **Installer**, l'application exécute `cargo install liteparse --version =2.26.0 --locked` et affiche la progression. Si vous cliquez sur **Pas maintenant**, le bandeau garde un bouton **Installer LiteParse**.
-- **L'installer à la main.** Dans un terminal :
+- **Installer le paquet npm.** Avec [Node.js](https://nodejs.org) sur votre ordinateur, dans un terminal :
+
+  ```
+  npm i -g @llamaindex/liteparse
+  ```
+
+  Le paquet est précompilé, y compris pour Windows sur ARM64 : il ne demande ni Rust, ni CMake, ni compilateur C++.
+- **Le compiler à la main.** Dans un terminal :
 
   ```
   cargo install liteparse
@@ -57,7 +64,7 @@ Il y a deux possibilités.
 
   Cette commande installe la dernière version de LiteParse. L'application est testée avec la 2.26.0, la version que sa propre installation fixe ; lancez `cargo install liteparse --version =2.26.0 --locked` pour obtenir la même compilation.
 
-Dans les deux cas, `lit` se retrouve dans le dossier `bin` de Cargo (`~/.cargo/bin` sous Ubuntu, `%USERPROFILE%\.cargo\bin` sous Windows). L'application y cherche même quand ce dossier n'est pas dans votre `PATH`. Pour vérifier, lancez `lit --help` : la première ligne doit commencer par « OSS document parsing tool ». Des lanceurs `lit` existent aussi via npm et pip ; l'application accepte n'importe quel `lit` qui affiche cette ligne. Le [dépôt LiteParse](https://github.com/run-llama/liteparse) décrit ces options.
+Avec la première et la dernière possibilité, `lit` se retrouve dans le dossier `bin` de Cargo (`~/.cargo/bin` sous Ubuntu, `%USERPROFILE%\.cargo\bin` sous Windows). L'application y cherche même quand ce dossier n'est pas dans votre `PATH`. npm place `lit` dans son propre dossier global, qui doit être dans le `PATH` ; sinon, indiquez le chemin de `lit` dans **Réglages** (sous Windows, le fichier `lit.cmd`). Pour vérifier, lancez `lit --help` : la commande doit afficher « OSS document parsing tool » (cargo) ou « Fast, lightweight PDF and document parsing » (npm). L'application accepte n'importe quel `lit` qui affiche l'un de ces deux textes, par exemple celui de pip. Le [dépôt LiteParse](https://github.com/run-llama/liteparse) décrit ces options.
 
 Sous Ubuntu, l'outil de test de LLVM porte lui aussi le nom `lit`. L'application essaie tous les `lit` qu'elle trouve et garde le premier qui est LiteParse : celui de LLVM ne gêne donc plus une fois LiteParse installé ; voir plus bas « Pourquoi l'application indique-t-elle que `lit` n'est pas LiteParse ? ».
 
@@ -76,11 +83,11 @@ L'application commence par vérifier LiteParse et le modèle, ce qui prend un in
 
 | Bandeau | Cause | Que faire |
 |---|---|---|
-| LiteParse (`lit`) est introuvable | Aucun `lit` au chemin configuré, dans le `PATH` ou dans les dossiers `bin` de cargo | Cliquez sur **Installer LiteParse**, ou lancez `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin dans **Réglages**. |
+| LiteParse (`lit`) est introuvable | Aucun `lit` au chemin configuré, dans le `PATH` ou dans les dossiers `bin` de cargo | Cliquez sur **Installer LiteParse**, ou lancez `npm i -g @llamaindex/liteparse` ou `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin dans **Réglages**. |
 | Installation de LiteParse… cela peut prendre plusieurs minutes | L'application exécute `cargo install` | Patientez, ou cliquez sur **Annuler**. La dernière ligne affichée par cargo apparaît sous le titre. |
 | LiteParse n'a pas pu être installé | `cargo install` a échoué | Lisez les dernières lignes de l'erreur de cargo dans le bandeau, corrigez la cause, cliquez sur **Réessayer**. |
 | Rust est nécessaire pour installer LiteParse | La commande `cargo` est introuvable | Installez Rust depuis [rustup.rs](https://rustup.rs), puis cliquez sur **Réessayer**. |
-| Le programme `lit` trouvé sur cet ordinateur n'est pas LiteParse | Tous les `lit` trouvés sont d'autres programmes | Cliquez sur **Installer LiteParse**, ou lancez `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin de LiteParse dans **Réglages**. |
+| Le programme `lit` trouvé sur cet ordinateur n'est pas LiteParse | Tous les `lit` trouvés sont d'autres programmes | Cliquez sur **Installer LiteParse**, ou lancez `npm i -g @llamaindex/liteparse` ou `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin de LiteParse dans **Réglages**. |
 | Le modèle OCRia-nano n'est pas installé | `lit` est correct, le modèle n'est pas téléchargé | Cliquez sur **Installer le modèle OCRia-nano**. |
 | Le modèle OCRia-nano est incomplet | Un téléchargement précédent s'est arrêté en route | Réinstallez le modèle avec le même bouton. |
 
@@ -201,11 +208,13 @@ Le mot de passe reste en mémoire et n'est pas écrit dans `settings.toml`. En r
 
 ### Pourquoi l'application indique-t-elle que LiteParse (`lit`) est introuvable ?
 
-L'application a cherché `lit` à trois endroits, dans cet ordre : le fichier indiqué dans **Réglages**, **Exécutable LiteParse** (si vous en avez défini un), votre `PATH`, et les dossiers `bin` de cargo (`$CARGO_HOME/bin`, puis `~/.cargo/bin` ; `%USERPROFILE%\.cargo\bin` sous Windows). Elle n'a trouvé aucun LiteParse. Cliquez sur **Installer LiteParse** dans le bandeau, ou lancez `cargo install liteparse` dans un terminal puis cliquez sur **Réessayer** : l'application trouve un `lit` du dossier `bin` de cargo sans redémarrage. Elle ne lit votre `PATH` qu'une fois, au démarrage : relancez-la après l'avoir modifié. Si `lit` est installé dans un autre dossier, indiquez ce fichier dans **Réglages**, **Exécutable LiteParse**.
+L'application a cherché `lit` à trois endroits, dans cet ordre : le fichier indiqué dans **Réglages**, **Exécutable LiteParse** (si vous en avez défini un), votre `PATH`, et les dossiers `bin` de cargo (`$CARGO_HOME/bin`, puis `~/.cargo/bin` ; `%USERPROFILE%\.cargo\bin` sous Windows). Elle n'a trouvé aucun LiteParse. Cliquez sur **Installer LiteParse** dans le bandeau, ou lancez `cargo install liteparse` dans un terminal puis cliquez sur **Réessayer** : l'application trouve un `lit` du dossier `bin` de cargo sans redémarrage. `npm i -g @llamaindex/liteparse` convient aussi, sans compilateur. L'application ne lit votre `PATH` qu'une fois, au démarrage : relancez-la après l'avoir modifié. Si `lit` est installé dans un autre dossier, indiquez ce fichier dans **Réglages**, **Exécutable LiteParse**.
+
+Sous Windows, npm installe `lit` sous la forme `lit.cmd`. L'application reconnaît ce fichier et lance directement Node.js sur LiteParse, avec le `node.exe` placé à côté de `lit.cmd` s'il existe, sinon avec le `node` de votre `PATH`. Si Node.js manque, `lit` est considéré comme introuvable. Il en va de même pour tout autre fichier `.cmd` ou `.bat` : l'application n'en lance jamais, afin qu'aucun interpréteur de commandes ne traite vos noms de fichiers ou le mot de passe de vos PDF.
 
 ### Pourquoi l'application indique-t-elle que `lit` n'est pas LiteParse ?
 
-Aucun des programmes `lit` trouvés par l'application n'a affiché « OSS document parsing tool » en réponse à `lit --help`. Sous Ubuntu, l'un d'eux est en général l'outil de test `lit` de LLVM. Cliquez sur **Installer LiteParse** dans le bandeau, ou lancez `cargo install liteparse` dans un terminal puis cliquez sur **Réessayer**. L'application essaie chaque `lit` dans l'ordre indiqué plus haut et garde le premier qui est LiteParse : le `lit` de LLVM, en tête de votre `PATH`, n'a donc plus d'importance une fois LiteParse dans `~/.cargo/bin`. Pour utiliser un `lit` rangé ailleurs, cliquez sur **Parcourir…** à côté de **Exécutable LiteParse** dans **Réglages**.
+Aucun des programmes `lit` trouvés par l'application n'a affiché « OSS document parsing tool » (compilation par cargo) ou « Fast, lightweight PDF and document parsing » (paquet npm) en réponse à `lit --help`. Sous Ubuntu, l'un d'eux est en général l'outil de test `lit` de LLVM. Cliquez sur **Installer LiteParse** dans le bandeau, ou lancez `cargo install liteparse` dans un terminal puis cliquez sur **Réessayer**. L'application essaie chaque `lit` dans l'ordre indiqué plus haut et garde le premier qui est LiteParse : le `lit` de LLVM, en tête de votre `PATH`, n'a donc plus d'importance une fois LiteParse dans `~/.cargo/bin` ou dans votre `PATH`. Pour utiliser un `lit` rangé ailleurs, cliquez sur **Parcourir…** à côté de **Exécutable LiteParse** dans **Réglages**.
 
 ### Pourquoi l'application indique-t-elle que le modèle n'est pas installé ou est incomplet ?
 
@@ -258,7 +267,7 @@ Cargo compile dans un dossier nommé `cargo-install…` de votre dossier tempora
 
 ### Que faire si Rust n'est pas installé sur mon ordinateur ?
 
-Lancez quand même l'installation (**Installer** dans la boîte de dialogue, **Installer LiteParse** dans le bandeau). Le bandeau indique alors « Rust est nécessaire pour installer LiteParse » et renvoie vers [rustup.rs](https://rustup.rs). Installez Rust, puis cliquez sur **Réessayer** dans l'application. Elle cherche `cargo` dans le dossier `bin` de cargo (`~/.cargo/bin`, ou `%USERPROFILE%\.cargo\bin` sous Windows) en plus du `PATH` : inutile de la relancer. Rust n'est nécessaire que pour l'installation que lance l'application : si vous avez déjà LiteParse, par exemple via npm ou pip, indiquez le chemin de son `lit` dans **Réglages**, **Exécutable LiteParse**.
+Lancez quand même l'installation (**Installer** dans la boîte de dialogue, **Installer LiteParse** dans le bandeau). Le bandeau indique alors « Rust est nécessaire pour installer LiteParse » et renvoie vers [rustup.rs](https://rustup.rs). Installez Rust, puis cliquez sur **Réessayer** dans l'application. Elle cherche `cargo` dans le dossier `bin` de cargo (`~/.cargo/bin`, ou `%USERPROFILE%\.cargo\bin` sous Windows) en plus du `PATH` : inutile de la relancer. Rust n'est nécessaire que pour l'installation que lance l'application : si vous avez déjà LiteParse, par exemple via npm ou pip, l'application utilise le `lit` de votre `PATH`, ou celui que vous indiquez dans **Réglages**, **Exécutable LiteParse**.
 
 ### Quel thème OCRia-nano Desktop utilise-t-il par défaut ?
 

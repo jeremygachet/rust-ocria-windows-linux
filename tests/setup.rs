@@ -32,6 +32,12 @@ fn probe_recognises_liteparse_and_reads_its_version() {
 }
 
 #[test]
+fn probe_recognises_the_help_text_of_the_npm_package() {
+    let (_dir, lit) = fake_lit("help=npm\n");
+    assert_eq!(probe_lit(&lit), found(&lit));
+}
+
+#[test]
 fn probe_rejects_the_llvm_lit_test_runner() {
     let (_dir, lit) = fake_lit("help=llvm\n");
     assert_eq!(probe_lit(&lit), LitStatus::NotLiteParse(lit));
