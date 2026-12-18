@@ -1,5 +1,8 @@
 //! Helpers shared by the integration tests that need the fake `lit` executable.
 
+// Every test crate compiles this module on its own and uses only some of the helpers.
+#![allow(dead_code)]
+
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,14 +10,24 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-/// Copies the `fake-lit` test executable into `dir` (keeping the `.exe` suffix on
+/// Copies the `fake-lit` test executable into `dir` as `lit` (keeping the `.exe` suffix on
 /// Windows), writes its `fake_lit.conf` next to the copy and returns the copy.
 ///
 /// Every test works on its own copy so that scenarios, and the `models pull`
 /// scenario that rewrites the conf, never interfere with each other.
 pub fn fake_lit_in(dir: &Path, conf: &str) -> PathBuf {
+    fake_program_in(dir, "lit", conf)
+}
+
+/// Like [`fake_lit_in`], with the copy named `cargo`: the fake answers `install liteparse …` as
+/// `cargo install` would, and installs a `lit` next to itself (see `src/bin/fake_lit.rs`).
+pub fn fake_cargo_in(dir: &Path, conf: &str) -> PathBuf {
+    fake_program_in(dir, "cargo", conf)
+}
+
+fn fake_program_in(dir: &Path, name: &str, conf: &str) -> PathBuf {
     let source = PathBuf::from(env!("CARGO_BIN_EXE_fake-lit"));
-    let mut target = dir.join("lit");
+    let mut target = dir.join(name);
     if let Some(extension) = source.extension() {
         target.set_extension(extension);
     }

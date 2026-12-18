@@ -6,6 +6,7 @@ use std::process::Command;
 
 use super::CancelToken;
 use super::process::{ProcessOutcome, run_cancellable};
+use super::search::SearchPlaces;
 
 /// Text that `lit --help` prints when `lit` is LiteParse (and not LLVM's test runner).
 const LITEPARSE_HELP_MARKER: &str = "OSS document parsing tool";
@@ -57,13 +58,24 @@ pub struct PullError {
     pub message: String,
 }
 
-/// The `lit` executable to use: `configured` if it is a file, else the first
-/// `lit` found on the `PATH`.
-pub fn resolve_lit(configured: Option<&Path>) -> Option<PathBuf> {
-    configured
+/// The programs that may be LiteParse, best first: the `configured` file, the `lit` on the
+/// `PATH`, then the `lit` in the folders where `cargo install` puts executables.
+///
+/// Each program is listed once. A program that is not there is not a candidate.
+pub fn lit_candidates(configured: Option<&Path>, places: &SearchPlaces) -> Vec<PathBuf> {
+    let found = configured
         .filter(|path| path.is_file())
         .map(Path::to_path_buf)
-        .or_else(|| which::which("lit").ok())
+        .into_iter()
+        .chain(places.find_on_path("lit"))
+        .chain(places.in_cargo_bins("lit"));
+    let mut candidates = Vec::new();
+    for program in found {
+        if !candidates.contains(&program) {
+            candidates.push(program);
+        }
+    }
+    candidates
 }
 
 /// Checks that `program` is LiteParse: its `--help` carries the LiteParse
@@ -147,29 +159,43 @@ pub fn pull_model(
     if outcome.success {
         return Ok(());
     }
-    let tail = outcome.stderr_tail.join("\n");
-    let message = if tail.is_empty() {
-        format!("lit exited with {:?}", outcome.code)
-    } else {
-        tail
-    };
-    Err(PullError { message })
+    Err(PullError {
+        message: outcome.failure_message("lit"),
+    })
 }
 
 /// Finds `lit`, checks that it is LiteParse and asks it which models are installed.
 ///
-/// Blocking (it runs `lit` up to twice): call it from a worker thread.
+/// Blocking (it runs `lit` up to twice per candidate): call it from a worker thread.
 pub fn detect_engine(configured: Option<&Path>) -> (LitStatus, ModelStatus) {
-    let Some(program) = resolve_lit(configured) else {
-        return (LitStatus::NotFound, ModelStatus::Missing);
-    };
-    match probe_lit(&program) {
-        found @ LitStatus::Found { .. } => {
-            let model = model_status(&program);
-            (found, model)
+    detect_engine_in(configured, &SearchPlaces::from_env())
+}
+
+/// [`detect_engine`] over the given `places` instead of those of the process.
+///
+/// The first of the [`lit_candidates`] that is LiteParse wins. When none is but some `lit` ran,
+/// the result is [`LitStatus::NotLiteParse`] with the first of them; otherwise
+/// [`LitStatus::NotFound`].
+pub fn detect_engine_in(
+    configured: Option<&Path>,
+    places: &SearchPlaces,
+) -> (LitStatus, ModelStatus) {
+    let mut other_lit = None;
+    for program in lit_candidates(configured, places) {
+        match probe_lit(&program) {
+            found @ LitStatus::Found { .. } => {
+                let model = model_status(&program);
+                return (found, model);
+            }
+            LitStatus::NotLiteParse(path) => {
+                other_lit.get_or_insert(path);
+            }
+            // It cannot be started: as good as absent.
+            LitStatus::NotFound => {}
         }
-        other => (other, ModelStatus::Missing),
     }
+    let lit = other_lit.map_or(LitStatus::NotFound, LitStatus::NotLiteParse);
+    (lit, ModelStatus::Missing)
 }
 
 fn lit_command(program: &Path, args: &[&str]) -> Command {
@@ -258,25 +284,80 @@ mod tests {
         );
     }
 
-    #[test]
-    fn configured_file_is_used_as_is() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let program = dir.path().join("my lit");
-        fs::write(&program, "").expect("write file");
-        assert_eq!(resolve_lit(Some(&program)), Some(program));
+    /// A `lit` file in `dir`, created on the way.
+    fn lit_file(dir: &Path) -> PathBuf {
+        fs::create_dir_all(dir).expect("create the folder");
+        let program = dir.join(format!("lit{}", std::env::consts::EXE_SUFFIX));
+        fs::write(&program, "").expect("write the program");
+        program
+    }
+
+    /// Places without a `PATH`, whose cargo folders are `<root>/cargo-home/bin` and
+    /// `<root>/home/.cargo/bin`.
+    fn cargo_places(root: &Path) -> SearchPlaces {
+        SearchPlaces {
+            path: None,
+            cargo_home: Some(root.join("cargo-home")),
+            home: Some(root.join("home")),
+        }
     }
 
     #[test]
-    fn configured_folder_is_not_an_executable() {
+    fn a_configured_file_is_the_first_candidate() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_ne!(
-            resolve_lit(Some(dir.path())),
-            Some(dir.path().to_path_buf())
+        let program = dir.path().join("my lit");
+        fs::write(&program, "").expect("write file");
+        assert_eq!(
+            lit_candidates(Some(&program), &SearchPlaces::default()),
+            [program]
         );
     }
 
     #[test]
-    fn without_configuration_the_path_is_searched() {
-        assert_eq!(resolve_lit(None), which::which("lit").ok());
+    fn a_configured_folder_or_missing_file_is_not_a_candidate() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing = dir.path().join("nope").join("lit");
+        for configured in [dir.path(), missing.as_path()] {
+            assert_eq!(
+                lit_candidates(Some(configured), &SearchPlaces::default()),
+                Vec::<PathBuf>::new(),
+                "{configured:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_cargo_folders_come_after_the_configured_file() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let places = cargo_places(root.path());
+        let configured = lit_file(&root.path().join("elsewhere"));
+        let in_cargo_home = lit_file(&root.path().join("cargo-home").join("bin"));
+        let in_home = lit_file(&root.path().join("home").join(".cargo").join("bin"));
+
+        assert_eq!(
+            lit_candidates(Some(&configured), &places),
+            [configured, in_cargo_home, in_home]
+        );
+    }
+
+    #[test]
+    fn a_program_that_is_found_twice_is_listed_once() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let places = cargo_places(root.path());
+        let in_cargo_home = lit_file(&root.path().join("cargo-home").join("bin"));
+
+        assert_eq!(
+            lit_candidates(Some(&in_cargo_home), &places),
+            [in_cargo_home]
+        );
+    }
+
+    #[test]
+    fn nothing_configured_and_nothing_installed_gives_no_candidate() {
+        let root = tempfile::tempdir().expect("tempdir");
+        assert_eq!(
+            lit_candidates(None, &cargo_places(root.path())),
+            Vec::<PathBuf>::new()
+        );
     }
 }

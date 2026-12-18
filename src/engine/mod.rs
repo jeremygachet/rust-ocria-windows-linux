@@ -1,8 +1,10 @@
 //! Conversion engine: the [`Converter`] seam the queue depends on, and its
 //! production implementation that drives the `lit` command-line tool.
 
+pub mod install;
 pub mod lit;
 pub mod process;
+pub mod search;
 pub mod setup;
 
 use std::path::PathBuf;

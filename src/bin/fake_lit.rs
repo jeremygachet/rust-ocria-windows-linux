@@ -8,6 +8,12 @@
 //! `FAIL`, `SLEEP`, `TREE` (like `SLEEP`, after starting a grandchild process), `NOOUT`, anything
 //! else succeeds. It rejects a `--password` followed by a separate value that starts with `-`, as
 //! the real CLI does.
+//!
+//! The same executable, copied as `cargo`, stands in for `cargo install liteparse …`: it writes the
+//! arguments it received to `cargo_install.args` (one per line) next to itself and prints cargo-like
+//! progress on stderr. `install=fail` makes it fail after 25 lines, `install=sleep` makes it start a
+//! grandchild and wait as long as a `SLEEP` input does; otherwise it installs LiteParse by copying
+//! itself as `lit` next to itself, like `cargo install` does into `<CARGO_HOME>/bin`.
 
 use std::env;
 use std::ffi::OsString;
@@ -52,6 +58,7 @@ fn run(args: &[OsString]) -> io::Result<u8> {
         ["models", "list", ..] => models_list(),
         ["models", "pull", "ocria-nano"] => models_pull(),
         ["parse", ..] => parse(&args[1..]),
+        ["install", "liteparse", ..] => cargo_install(args),
         ["grandchild", ..] => grandchild(&args[1..]),
         _ => {
             eprintln!("fake-lit: unsupported arguments {words:?}");
@@ -187,6 +194,54 @@ fn parse(args: &[OsString]) -> io::Result<u8> {
                 .map(|a| format!("{}\n", a.to_string_lossy()))
                 .collect();
             fs::write(output, listing)?;
+            Ok(0)
+        }
+    }
+}
+
+/// `install liteparse …`, as `cargo` runs it: what the app asked for is recorded, then the
+/// scripted outcome follows.
+fn cargo_install(args: &[OsString]) -> io::Result<u8> {
+    let exe = env::current_exe()?;
+    let record: String = args
+        .iter()
+        .map(|a| format!("{}\n", a.to_string_lossy()))
+        .collect();
+    fs::write(exe.with_file_name("cargo_install.args"), record)?;
+    let mut stderr = io::stderr();
+    writeln!(stderr, "  Installing liteparse v2.26.0")?;
+    writeln!(stderr, "   Compiling liteparse v2.26.0")?;
+    match conf_value("install")?.as_deref() {
+        Some("fail") => {
+            for n in 1..=25 {
+                writeln!(stderr, "   Compiling crate{n}")?;
+            }
+            writeln!(stderr, "error: failed to compile `liteparse v2.26.0`")?;
+            Ok(101)
+        }
+        Some("sleep") => {
+            let started = exe.with_file_name("cargo_install.started");
+            let late = exe.with_file_name("cargo_install.late");
+            let mut child = Command::new(&exe)
+                .arg("grandchild")
+                .arg(&started)
+                .arg(&late)
+                .spawn()?;
+            thread::sleep(Duration::from_secs(SLEEP_SECONDS));
+            child.wait()?;
+            Ok(0)
+        }
+        _ => {
+            let lit = exe.with_file_name(format!("lit{}", env::consts::EXE_SUFFIX));
+            fs::copy(&exe, lit)?;
+            writeln!(
+                stderr,
+                "    Finished `release` profile [optimized] target(s)"
+            )?;
+            writeln!(
+                stderr,
+                "   Installed package `liteparse v2.26.0` (executable `lit`)"
+            )?;
             Ok(0)
         }
     }
