@@ -32,7 +32,9 @@ jobs:
 
       - name: Read a PDF with the plugin's LiteParse
         shell: bash
-        run: node plugins/ocria-nano/skills/convert/scripts/lit.mjs parse tests/fixtures/sample.pdf --no-ocr -q | tee /dev/stderr | grep -q Hello
+        run: |
+          node plugins/ocria-nano/skills/convert/scripts/lit.mjs parse tests/fixtures/sample.pdf --no-ocr -q -o sample.txt
+          grep Hello sample.txt
 
   build:
     name: Build and test (${{ matrix.os }})
