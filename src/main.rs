@@ -1,24 +1,27 @@
-//! Thin eframe bootstrap. The real main window is wired in a later task.
-
+//! Thin eframe bootstrap: opens the window and hands it to [`OcriaApp`].
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-const WINDOW_TITLE: &str = "OCRia-nano";
+use eframe::egui::ViewportBuilder;
+use ocria_nano_desktop::i18n::{Lang, Msg, t};
+use ocria_nano_desktop::ui::OcriaApp;
 
-/// Placeholder application: an empty window.
-struct EmptyApp;
-
-impl eframe::App for EmptyApp {
-    fn ui(&mut self, _ui: &mut eframe::egui::Ui, _frame: &mut eframe::Frame) {}
-}
+const WINDOW_SIZE: [f32; 2] = [560.0, 640.0];
+const MIN_WINDOW_SIZE: [f32; 2] = [420.0, 480.0];
 
 fn main() -> eframe::Result {
+    env_logger::init();
+    // The product name is the same in every language.
+    let title = t(Lang::En, Msg::AppTitle);
     let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_title(WINDOW_TITLE),
+        viewport: ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(MIN_WINDOW_SIZE),
         ..Default::default()
     };
     eframe::run_native(
-        WINDOW_TITLE,
+        title,
         options,
-        Box::new(|_cc| Ok(Box::new(EmptyApp))),
+        Box::new(|cc| Ok(Box::new(OcriaApp::new(cc)))),
     )
 }

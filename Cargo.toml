@@ -28,6 +28,9 @@ fake-lit = []
 command-group = "5.0.1"
 directories = "6.0.0"
 eframe = "0.38.1"
+# Direct dependency only to turn on the bundled emoji fonts: egui 0.38 ships no glyph for the
+# ☰ ⏳ ✔ ✖ 📂 used on screen, and the system fonts do not provide emoji.
+egui = { version = "0.38.1", features = ["monochrome_emoji_fonts"] }
 env_logger = "0.11.13"
 log = "0.4.35"
 open = "5.4.5"

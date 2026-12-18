@@ -11,6 +11,7 @@ pub mod output_path;
 pub mod queue;
 pub mod settings;
 pub mod tour;
+pub mod ui;
 
 /// Crate version, as declared in `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

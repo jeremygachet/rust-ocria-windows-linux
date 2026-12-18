@@ -1,0 +1,429 @@
+//! [`OcriaApp`]: wires what [`show`](super::show) reports to the conversion queue, the engine
+//! checks, the model download, the native file dialogs and the settings file.
+//!
+//! Everything slow runs on background threads that answer through a channel and wake the UI with
+//! `request_repaint`, so the window never waits for them.
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Instant;
+
+use egui::Ui;
+
+use super::{UiAction, UiModel, show};
+use crate::app_state::EngineStatus;
+use crate::engine::lit::LitConverter;
+use crate::engine::setup::{
+    LitStatus, ModelStatus, PullError, model_status, probe_lit, pull_model, resolve_lit,
+};
+use crate::engine::{CancelToken, ConversionError, ConversionRequest, Converter};
+use crate::queue::{JobEvent, Queue};
+use crate::settings::Settings;
+use crate::tour::{Tour, TourEvent, TourOutcome};
+
+/// Finds `lit`, checks that it is LiteParse and asks it which models are installed.
+///
+/// Blocking (it runs `lit` up to twice): call it from a worker thread.
+pub fn detect_engine(configured: Option<&Path>) -> (LitStatus, ModelStatus) {
+    let Some(program) = resolve_lit(configured) else {
+        return (LitStatus::NotFound, ModelStatus::Missing);
+    };
+    match probe_lit(&program) {
+        found @ LitStatus::Found { .. } => {
+            let model = model_status(&program);
+            (found, model)
+        }
+        other => (other, ModelStatus::Missing),
+    }
+}
+
+/// An answer from a background thread.
+enum Background {
+    /// `detect_engine` finished; `check` numbers the request so that outdated answers are dropped.
+    EngineChecked {
+        check: u64,
+        lit: LitStatus,
+        model: ModelStatus,
+    },
+    /// A progress line of `lit models pull`.
+    PullProgress(String),
+    /// `lit models pull` ended.
+    PullFinished(Result<(), PullError>),
+    /// The file picker closed; empty when it was cancelled.
+    FilesPicked(Vec<PathBuf>),
+    /// The folder picker closed; `None` when it was cancelled.
+    DestinationPicked(Option<PathBuf>),
+}
+
+/// Sends answers to the UI thread and wakes it up.
+#[derive(Clone)]
+struct Mailbox {
+    sender: Sender<Background>,
+    ctx: egui::Context,
+}
+
+impl Mailbox {
+    fn send(&self, message: Background) {
+        // A closed channel means the app is gone: nobody needs the answer.
+        if self.sender.send(message).is_ok() {
+            self.ctx.request_repaint();
+        }
+    }
+}
+
+/// The `lit` executable found by the last engine check, shared with the conversion threads.
+#[derive(Clone, Default)]
+struct LitProgram(Arc<Mutex<Option<PathBuf>>>);
+
+impl LitProgram {
+    fn get(&self) -> Option<PathBuf> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set(&self, program: Option<PathBuf>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = program;
+    }
+}
+
+impl Converter for LitProgram {
+    fn convert(
+        &self,
+        request: &ConversionRequest,
+        cancel: &CancelToken,
+    ) -> Result<(), ConversionError> {
+        match self.get() {
+            Some(program) => LitConverter::new(program).convert(request, cancel),
+            None => Err(ConversionError::Spawn("lit is not available".into())),
+        }
+    }
+}
+
+/// A running `lit models pull`.
+struct ModelPull {
+    cancel: CancelToken,
+    thread: JoinHandle<()>,
+}
+
+/// The application: the screen model, the conversion queue and the background work around them.
+pub struct OcriaApp {
+    model: UiModel,
+    queue: Queue,
+    job_events: Receiver<JobEvent>,
+    inbox: Receiver<Background>,
+    mailbox: Mailbox,
+    lit_program: LitProgram,
+    settings_path: Option<PathBuf>,
+    /// Number of the latest engine check; answers carrying another number are outdated.
+    engine_check: u64,
+    /// The `lit_path` setting the latest engine check used.
+    checked_lit_path: Option<PathBuf>,
+    pull: Option<ModelPull>,
+    dialog_open: bool,
+}
+
+impl OcriaApp {
+    /// Loads the settings from the OS config directory and starts the engine check.
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let settings_path = Settings::default_path();
+        let settings = settings_path
+            .as_deref()
+            .map(Settings::load_from)
+            .unwrap_or_default();
+        Self::with_settings(cc.egui_ctx.clone(), settings, settings_path)
+    }
+
+    /// Like [`new`](Self::new) with the settings and their file given.
+    pub fn with_settings(
+        ctx: egui::Context,
+        settings: Settings,
+        settings_path: Option<PathBuf>,
+    ) -> Self {
+        let lit_program = LitProgram::default();
+        let notify: Arc<dyn Fn() + Send + Sync> = {
+            let ctx = ctx.clone();
+            Arc::new(move || ctx.request_repaint())
+        };
+        let (queue, job_events) =
+            Queue::new(Arc::new(lit_program.clone()), settings.parallelism, notify);
+        let (sender, inbox) = mpsc::channel();
+        let mut app = Self {
+            model: UiModel::new(settings),
+            queue,
+            job_events,
+            inbox,
+            mailbox: Mailbox { sender, ctx },
+            lit_program,
+            settings_path,
+            engine_check: 0,
+            checked_lit_path: None,
+            pull: None,
+            dialog_open: false,
+        };
+        app.check_engine();
+        app
+    }
+
+    /// What the screen shows.
+    pub fn model(&self) -> &UiModel {
+        &self.model
+    }
+
+    /// What the screen shows, for callers that edit it (tests, the settings window).
+    pub fn model_mut(&mut self) -> &mut UiModel {
+        &mut self.model
+    }
+
+    /// Runs one frame: takes in what the background threads reported, draws, applies the actions.
+    pub fn update(&mut self, ui: &mut Ui) {
+        self.receive();
+        let actions = show(ui, &mut self.model);
+        if !actions.is_empty() {
+            // The effects of an action appear in the next frame, so make sure there is one.
+            ui.ctx().request_repaint();
+        }
+        for action in actions {
+            self.dispatch(action);
+        }
+    }
+
+    /// Does what `action` asks for.
+    pub fn dispatch(&mut self, action: UiAction) {
+        match action {
+            UiAction::AddFiles(paths) => self.add_files(&paths),
+            UiAction::BrowseFiles => self.browse_files(),
+            UiAction::ChooseDestination => self.choose_destination(),
+            UiAction::SetFormat(format) => {
+                self.model.settings.output_format = format;
+                self.save_settings();
+            }
+            UiAction::ClearFinished => self.model.state.clear_finished(),
+            UiAction::RevealOutput(output) => reveal(&output),
+            UiAction::InstallModel => self.install_model(),
+            UiAction::RecheckEngine => self.check_engine(),
+            UiAction::OpenSettings => self.model.settings_open = true,
+            UiAction::OpenHelp => self.model.help_open = true,
+            UiAction::StartTour => self.model.tour = Some((Tour::default(), Instant::now())),
+            UiAction::Tour(event) => self.tour_event(event),
+            UiAction::SettingsChanged => self.settings_changed(),
+        }
+    }
+
+    /// Cancels the running conversions and the model download and waits until they ended.
+    /// Safe to call more than once.
+    pub fn shutdown(&mut self) {
+        if let Some(pull) = self.pull.take() {
+            pull.cancel.cancel();
+            // A panicking pull thread has nothing left to clean up.
+            let _ = pull.thread.join();
+        }
+        self.queue.shutdown();
+    }
+
+    /// Applies the queue events and the background answers received since the last frame.
+    fn receive(&mut self) {
+        while let Ok(event) = self.job_events.try_recv() {
+            self.model.state.apply(event);
+        }
+        while let Ok(message) = self.inbox.try_recv() {
+            self.handle(message);
+        }
+    }
+
+    fn handle(&mut self, message: Background) {
+        match message {
+            Background::EngineChecked { check, lit, model } => {
+                if check == self.engine_check {
+                    self.lit_program.set(match &lit {
+                        LitStatus::Found { program, .. } => Some(program.clone()),
+                        _ => None,
+                    });
+                    self.model.state.set_engine(lit, model);
+                }
+            }
+            Background::PullProgress(line) => {
+                if let EngineStatus::Installing { last_line } = &mut self.model.state.engine {
+                    *last_line = line;
+                }
+            }
+            Background::PullFinished(result) => {
+                if let Some(pull) = self.pull.take() {
+                    // The thread sent this as its last act.
+                    let _ = pull.thread.join();
+                }
+                match result {
+                    Ok(()) => self.check_engine(),
+                    Err(error) => {
+                        self.model.state.engine = EngineStatus::InstallFailed {
+                            message: error.message,
+                        };
+                    }
+                }
+            }
+            Background::FilesPicked(paths) => {
+                self.dialog_open = false;
+                self.add_files(&paths);
+            }
+            Background::DestinationPicked(folder) => {
+                self.dialog_open = false;
+                if let Some(folder) = folder {
+                    self.model.settings.destination = folder;
+                    self.save_settings();
+                }
+            }
+        }
+    }
+
+    fn add_files(&mut self, paths: &[PathBuf]) {
+        // Real files never mix with the simulated batch of the tour.
+        if self.model.tour.is_some() {
+            return;
+        }
+        for (id, spec) in self.model.state.add_files(paths, &self.model.settings) {
+            self.queue.submit(id, spec);
+        }
+    }
+
+    /// Starts detecting `lit` and the model on a worker thread.
+    fn check_engine(&mut self) {
+        self.engine_check += 1;
+        self.checked_lit_path = self.model.settings.lit_path.clone();
+        self.model.state.engine = EngineStatus::Checking;
+        let check = self.engine_check;
+        let configured = self.model.settings.lit_path.clone();
+        let mailbox = self.mailbox.clone();
+        spawn("engine-check", move || {
+            let (lit, model) = detect_engine(configured.as_deref());
+            mailbox.send(Background::EngineChecked { check, lit, model });
+        });
+    }
+
+    /// Starts `lit models pull ocria-nano` on a worker thread.
+    fn install_model(&mut self) {
+        if self.pull.is_some() {
+            return;
+        }
+        let Some(program) = self.lit_program.get() else {
+            return;
+        };
+        // A check that is still running would report a state the download is about to change.
+        self.engine_check += 1;
+        self.model.state.engine = EngineStatus::Installing {
+            last_line: String::new(),
+        };
+        let cancel = CancelToken::new();
+        let token = cancel.clone();
+        let mailbox = self.mailbox.clone();
+        let thread = spawn("model-pull", move || {
+            let result = pull_model(&program, &token, |line| {
+                mailbox.send(Background::PullProgress(line.to_owned()));
+            });
+            mailbox.send(Background::PullFinished(result));
+        });
+        match thread {
+            Some(thread) => self.pull = Some(ModelPull { cancel, thread }),
+            None => {
+                self.model.state.engine = EngineStatus::InstallFailed {
+                    message: "could not start the download thread".into(),
+                };
+            }
+        }
+    }
+
+    fn browse_files(&mut self) {
+        self.open_dialog(|| {
+            let picked = rfd::FileDialog::new()
+                .add_filter("PDF", &["pdf", "PDF"])
+                .pick_files();
+            Background::FilesPicked(picked.unwrap_or_default())
+        });
+    }
+
+    fn choose_destination(&mut self) {
+        let start = self.model.settings.destination.clone();
+        self.open_dialog(move || {
+            let folder = rfd::FileDialog::new().set_directory(start).pick_folder();
+            Background::DestinationPicked(folder)
+        });
+    }
+
+    /// Runs a native dialog on its own thread so that the window keeps drawing; one at a time.
+    fn open_dialog(&mut self, pick: impl FnOnce() -> Background + Send + 'static) {
+        if self.dialog_open {
+            return;
+        }
+        let mailbox = self.mailbox.clone();
+        self.dialog_open = spawn("file-dialog", move || mailbox.send(pick())).is_some();
+    }
+
+    fn tour_event(&mut self, event: TourEvent) {
+        let Some((tour, _)) = &mut self.model.tour else {
+            return;
+        };
+        if tour.handle(event) == TourOutcome::Finished {
+            self.model.tour = None;
+            self.model.settings.demo_tour_seen = true;
+            self.save_settings();
+        }
+    }
+
+    /// Saves, applies the new parallelism and detects `lit` again if its path changed.
+    fn settings_changed(&mut self) {
+        self.save_settings();
+        self.queue.set_parallelism(self.model.settings.parallelism);
+        let lit_path_changed = self.model.settings.lit_path != self.checked_lit_path;
+        // While the model downloads, the download decides what happens next.
+        if lit_path_changed && self.pull.is_none() {
+            self.check_engine();
+        }
+    }
+
+    fn save_settings(&self) {
+        let Some(path) = &self.settings_path else {
+            return;
+        };
+        if let Err(error) = self.model.settings.save_to(path) {
+            log::warn!("cannot save the settings to {}: {error}", path.display());
+        }
+    }
+}
+
+impl Drop for OcriaApp {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl eframe::App for OcriaApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.update(ui);
+    }
+
+    fn on_exit(&mut self) {
+        self.shutdown();
+        self.save_settings();
+    }
+}
+
+/// Shows the folder that holds `output` in the system file manager.
+fn reveal(output: &Path) {
+    let folder = output.parent().unwrap_or(output);
+    if let Err(error) = open::that_detached(folder) {
+        log::warn!("cannot open {}: {error}", folder.display());
+    }
+}
+
+/// Runs `work` on a new named thread; `None` (after logging) if the thread cannot be created.
+fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
+    match thread::Builder::new().name(name.to_owned()).spawn(work) {
+        Ok(handle) => Some(handle),
+        Err(error) => {
+            log::error!("cannot start the {name} thread: {error}");
+            None
+        }
+    }
+}
