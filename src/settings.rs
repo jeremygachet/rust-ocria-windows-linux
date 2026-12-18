@@ -130,12 +130,23 @@ impl Settings {
     }
 
     /// Writes the settings (without the password) to `path`, creating parent directories.
+    ///
+    /// The text goes to `<path>.tmp` first and is then renamed over `path`, so a crash or a
+    /// power loss in the middle of a save never leaves a truncated settings file behind.
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, text)
+        let mut temp_name = path.as_os_str().to_owned();
+        temp_name.push(".tmp");
+        let temp = PathBuf::from(temp_name);
+        std::fs::write(&temp, text)
+            .and_then(|()| std::fs::rename(&temp, path))
+            .inspect_err(|_| {
+                // Best effort: the original error is the one worth reporting.
+                let _ = std::fs::remove_file(&temp);
+            })
     }
 
     /// Location of the settings file in the OS config directory, if one can be determined.
@@ -371,6 +382,47 @@ mod tests {
                 ..original
             }
         );
+    }
+
+    #[test]
+    fn a_failed_save_keeps_the_previous_file() {
+        // The settings are written to `settings.toml.tmp`, then renamed over `settings.toml`:
+        // when that write cannot happen (a folder squats the temporary name), the file that
+        // was there before must be left untouched, not truncated.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let before = Settings {
+            parallelism: 3,
+            ..Settings::default()
+        };
+        before.save_to(&path).unwrap();
+        let saved = std::fs::read_to_string(&path).unwrap();
+        std::fs::create_dir(dir.path().join("settings.toml.tmp")).unwrap();
+
+        let result = Settings::default().save_to(&path);
+
+        assert!(result.is_err(), "the temporary file cannot be written");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), saved);
+    }
+
+    #[test]
+    fn saving_replaces_the_file_and_leaves_no_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        Settings::default().save_to(&path).unwrap();
+        let updated = Settings {
+            parallelism: 4,
+            ..Settings::default()
+        };
+
+        updated.save_to(&path).unwrap();
+
+        assert_eq!(Settings::load_from(&path), updated);
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("settings.toml")]);
     }
 
     #[test]

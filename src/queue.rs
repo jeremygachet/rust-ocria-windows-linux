@@ -153,8 +153,9 @@ struct Inner {
     waiting: VecDeque<(JobId, JobSpec)>,
     /// Jobs holding a slot, with the token that cancels them.
     running: HashMap<JobId, CancelToken>,
-    /// Output paths of running jobs, so that parallel jobs never pick the same name.
-    reserved: HashSet<PathBuf>,
+    /// [`reservation_key`]s of the output paths of running jobs, so that parallel jobs never
+    /// pick the same name.
+    reserved: HashSet<String>,
     parallelism: usize,
     /// Set by `shutdown`: nothing starts any more.
     closed: bool,
@@ -176,8 +177,17 @@ impl Inner {
     /// Frees the slot and the reserved output path of a job that ended.
     fn release(&mut self, id: JobId, output: &Path) {
         self.running.remove(&id);
-        self.reserved.remove(output);
+        self.reserved.remove(&reservation_key(output));
     }
+}
+
+/// Key under which an output path is reserved: the path in lower case.
+///
+/// Windows and macOS file systems treat `Report.md` and `report.md` as one file, and `lit`
+/// only writes its output at the very end, so two running jobs must not hold names that differ
+/// only by case. On a case-sensitive file system this costs a harmless numeric suffix.
+fn reservation_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
 }
 
 impl Shared {
@@ -224,10 +234,10 @@ fn start(shared: &Arc<Shared>, inner: &mut Inner, id: JobId, spec: JobSpec) {
         &spec.destination,
         stem,
         spec.format.extension(),
-        |candidate| candidate.exists() || inner.reserved.contains(candidate),
+        |candidate| candidate.exists() || inner.reserved.contains(&reservation_key(candidate)),
     );
     let cancel = CancelToken::new();
-    inner.reserved.insert(output.clone());
+    inner.reserved.insert(reservation_key(&output));
     inner.running.insert(id, cancel.clone());
     inner.emit(JobEvent::Started {
         id,
@@ -659,6 +669,36 @@ mod tests {
             .collect();
         assert_eq!(outputs, expected);
         assert!(outputs.iter().all(|p| p.exists()));
+        assert_eq!(converter.max_seen(), 2, "the jobs must have overlapped");
+        queue.shutdown();
+    }
+
+    #[test]
+    fn outputs_differing_only_by_case_are_distinct() {
+        // `Report.md` and `report.md` are one file on Windows and macOS, and lit only writes its
+        // output at the very end, so the reservation must not tell them apart by case.
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, out) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("out"),
+        );
+        for folder in [&a, &b, &out] {
+            fs::create_dir(folder).unwrap();
+        }
+        let converter = Arc::new(FakeConverter::new(300));
+        let (queue, rx) = queue_of(&converter, 2);
+        queue.submit(JobId(1), spec(&a.join("Report.pdf"), &out));
+        queue.submit(JobId(2), spec(&b.join("report.pdf"), &out));
+
+        let events = collect(&rx, 2);
+
+        let outputs = succeeded_outputs(&events);
+        let folded: HashSet<String> = outputs
+            .iter()
+            .map(|p| p.to_string_lossy().to_lowercase())
+            .collect();
+        assert_eq!(folded.len(), 2, "both jobs got the same file: {outputs:?}");
         assert_eq!(converter.max_seen(), 2, "the jobs must have overlapped");
         queue.shutdown();
     }

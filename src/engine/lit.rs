@@ -31,8 +31,9 @@ pub fn build_args(req: &ConversionRequest) -> Vec<OsString> {
         args.push(OsString::from(pages));
     }
     if let Some(password) = non_empty(req.password.as_deref()) {
-        args.push(OsString::from("--password"));
-        args.push(OsString::from(password));
+        // One argument: lit's parser reads `--password -secret` as an unknown option `-s...`,
+        // while `--password=-secret` always carries the value.
+        args.push(OsString::from(format!("--password={password}")));
     }
     args.push(OsString::from("-q"));
     args
@@ -157,11 +158,25 @@ mod tests {
                 "eng",
                 "--target-pages",
                 "1-5,10",
-                "--password",
-                "p@ss word",
+                "--password=p@ss word",
                 "-q"
             ])[..]
         );
+    }
+
+    #[test]
+    fn password_is_one_argument_so_a_leading_dash_is_not_an_option() {
+        // clap rejects `--password -x y` ("unexpected argument '-x'"); `--password=-x y` parses.
+        let r = req(
+            "in.pdf",
+            "out.md",
+            OutputFormat::Markdown,
+            None,
+            Some("-x y"),
+        );
+        let args = build_args(&r);
+        assert!(args.contains(&OsString::from("--password=-x y")));
+        assert!(!args.contains(&OsString::from("--password")));
     }
 
     #[test]

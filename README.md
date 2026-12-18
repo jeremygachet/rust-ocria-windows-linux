@@ -4,7 +4,7 @@ English | [Français](README.fr.md)
 
 OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, text or JSON with LlamaIndex OCRia-nano, on Windows and Ubuntu.
 
-<!-- TODO: add a screenshot of the main window as docs/images/main-window.png, alt text: "OCRia-nano Desktop main window with a drop zone, a format list, a destination button and a list of converted files" -->
+![OCRia-nano Desktop main window with a drop zone, a format list, a destination button and a list of converted files](docs/images/main-window.png)
 
 You drop one or more PDFs on the window, choose a format and a destination folder, and the files are converted on your computer. The app is a front end for `lit`, the command-line tool of [LiteParse](https://github.com/run-llama/liteparse), LlamaIndex's open-source local document parser. OCRia-nano is the small OCR and layout model (8 to 32 million parameters) that `lit` runs on the CPU. LlamaIndex publishes both; this app is a separate project that only calls them.
 
@@ -32,7 +32,7 @@ You drop one or more PDFs on the window, choose a format and a destination folde
 | Conversion engine | `lit parse` from LiteParse, always with `--ocr-backend ocria-nano` |
 | Parallel conversions | 2 by default, from 1 to 16 |
 | PDFs at once | 10 by default, from 1 to 500 |
-| OCR language | `eng` by default |
+| OCR language | `eng` by default. OCRia-nano picks the script of each line itself, so the value has no effect for now. |
 | Interface languages | English, French |
 | GUI toolkit | [egui](https://github.com/emilk/egui) through eframe, written in Rust |
 | Network use | None during conversion. Only the model download you trigger. |
@@ -47,7 +47,7 @@ The app needs three things on your computer: `lit` from LiteParse, the OCRia-nan
 
 1. Install Rust with [rustup](https://rustup.rs) if you do not have it. On Windows, rustup also asks you to install the Microsoft C++ build tools.
 2. Install LiteParse: `cargo install liteparse`. The [liteparse crate on crates.io](https://crates.io/crates/liteparse) is the source. Check it with `lit --help`: the first line must start with "OSS document parsing tool".
-3. Install the model, about 60 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal.
+3. Install the model, about 90 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal.
 4. Get the app. Either download the `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` artifact from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), or build it: `cargo install --path .` from a clone of this repository.
 
 You can start the app before step 3. It shows a banner that names the missing piece, with an **Install the OCRia-nano model** button when the model is what is missing, and it accepts no files until the check passes. The [user guide](docs/user-guide.en.md) walks through each step with the exact messages. To build on Ubuntu you need a few system libraries, listed in the [technical guide](docs/technical.en.md).
@@ -89,6 +89,10 @@ Open the menu (☰), choose **Settings**, enter the password in **PDF password**
 
 No. If `report.md` already exists in the destination folder, the new file is named `report (1).md`, then `report (2).md`, and so on.
 
+### Does drag and drop work on Ubuntu's Wayland session?
+
+Yes. On Linux the app asks for an X11 window, which runs through XWayland on a Wayland session, because dropped files are only reported there. If your session has no X server (the `DISPLAY` variable is empty), the window is native Wayland and ignores dropped files: click the drop zone to pick files instead.
+
 ### Does OCRia-nano Desktop run on macOS?
 
 It is not tested there. Windows 10 and 11 and Ubuntu 22.04 and later are the supported platforms.
@@ -107,4 +111,4 @@ The app stops every running `lit` process together with the processes it started
 
 ## Under which licence is OCRia-nano Desktop released?
 
-OCRia-nano Desktop is licensed under MIT OR Apache-2.0, at your option. LiteParse and the OCRia-nano weights have their own licences; see the FAQ above.
+OCRia-nano Desktop is licensed under MIT OR Apache-2.0, at your option: see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). LiteParse and the OCRia-nano weights have their own licences; see the FAQ above.

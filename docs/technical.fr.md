@@ -53,7 +53,7 @@ Trois points de découplage rendent l'application testable :
 
 | Chemin | Rôle |
 |---|---|
-| `src/main.rs` | Amorçage d'eframe : journal, taille de la fenêtre, `run_native` |
+| `src/main.rs` | Amorçage d'eframe : journal, taille de la fenêtre, préférence pour X11 sous Linux, `run_native` |
 | `src/lib.rs` | Déclaration des modules, `#![forbid(unsafe_code)]`, version du crate |
 | `src/format.rs` | `OutputFormat` : valeur en ligne de commande et extension de fichier |
 | `src/settings.rs` | `Settings`, valeurs par défaut, bornage, lecture et écriture TOML |
@@ -78,7 +78,7 @@ L'application ne construit jamais de commande shell. `build_args` renvoie une li
 ```
 lit parse <entrée> --format <markdown|text|json> -o <sortie>
     --ocr-backend ocria-nano --ocr-language <langue>
-    [--target-pages <pages>] [--password <mot de passe>] -q
+    [--target-pages <pages>] [--password=<mot de passe>] -q
 ```
 
 | Option | Signification |
@@ -86,9 +86,9 @@ lit parse <entrée> --format <markdown|text|json> -o <sortie>
 | `--format` | `markdown`, `text` ou `json`, issu de `OutputFormat::cli_value` |
 | `-o <fichier>` | Un seul fichier de sortie. `lit` l'écrit une fois, à la fin. |
 | `--ocr-backend ocria-nano` | Toujours transmis ; les conversions fonctionnent donc hors ligne une fois le modèle installé |
-| `--ocr-language` | Réglage `ocr_language`, `eng` par défaut |
+| `--ocr-language` | Réglage `ocr_language`, `eng` par défaut. LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano, qui choisit lui-même l'écriture de chaque ligne. |
 | `--target-pages` | Transmis seulement si le réglage n'est pas vide |
-| `--password` | Transmis seulement si un mot de passe est défini |
+| `--password=<valeur>` | Transmis seulement si un mot de passe est défini, en un seul argument `--password=<valeur>` : l'analyseur d'options de `lit` lit une valeur séparée qui commence par `-` comme une option inconnue |
 | `-q` | Mode silencieux |
 
 L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que le fichier de sortie demandé. Ces options ont été vérifiées dans le code source de LiteParse 2.26.0 (`src/main.rs` et `src/models.rs` du crate `liteparse`).
@@ -122,7 +122,7 @@ La fermeture de la fenêtre et l'annulation nettoient de façon garantie ; si l
 
 - `waiting` : une `VecDeque` de jobs dans l'ordre de soumission.
 - `running` : une table qui associe l'identifiant du job à son `CancelToken`.
-- `reserved` : l'ensemble des chemins de sortie réservés par les jobs en cours.
+- `reserved` : l'ensemble des chemins de sortie réservés par les jobs en cours, stockés en minuscules pour que `Report.md` et `report.md` comptent comme un seul fichier (c'est le cas sous Windows et macOS).
 - `parallelism`, un drapeau `closed` et le nombre de threads de job encore actifs, que `shutdown` attend.
 
 Une fonction privée, `pump()`, s'exécute après chaque soumission, chaque fin de job et chaque `set_parallelism`. Tant que moins de jobs tournent que `parallelism`, elle retire la tête de `waiting`. Pour chaque job, elle vérifie que la destination est toujours un dossier ; sinon elle envoie `Failed` avec `JobError::DestinationMissing` et passe au suivant. Sinon, elle choisit le chemin de sortie avec `next_free_path`, en considérant un chemin comme pris s'il existe sur le disque ou figure dans `reserved`, le réserve, envoie `Started` et lance un thread qui appelle le convertisseur. Un convertisseur qui panique est signalé comme un job en échec et ne bloque pas la place. Quand le thread rend la main, il libère la réservation, retire le job de `running`, envoie `Succeeded`, `Failed` ou `Cancelled` et relance `pump()` ; la fermeture `notify` est ensuite appelée une fois pour chaque événement émis.
@@ -130,7 +130,7 @@ Une fonction privée, `pump()`, s'exécute après chaque soumission, chaque fin 
 Conséquences :
 
 - Les jobs démarrent strictement dans l'ordre FIFO, et jamais plus de `parallelism` à la fois.
-- La réservation du nom au démarrage du job fait que deux jobs parallèles pour `a/report.pdf` et `b/report.pdf` obtiennent `report.md` et `report (1).md`.
+- La réservation du nom au démarrage du job fait que deux jobs parallèles pour `a/report.pdf` et `b/report.pdf` obtiennent `report.md` et `report (1).md`. La comparaison ignore la casse, car `lit` n'écrit sa sortie qu'à la toute fin et le système de fichiers ne peut pas encore être interrogé ; sous Linux, cela coûte un numéro sans conséquence dans le cas rare de deux jobs en cours dont les noms ne diffèrent que par la casse.
 - Un job en échec n'arrête pas les autres.
 - `set_parallelism` est le seul réglage que la file lit en continu. Tout le reste est copié dans le `JobSpec` à l'ajout du fichier.
 - `shutdown` abandonne les jobs en attente, annule ceux qui tournent et ne rend la main qu'une fois leurs threads terminés.
@@ -150,7 +150,7 @@ Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les mes
 
 ## Comment les réglages sont-ils stockés ?
 
-`Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, où `<dossier de configuration>` vient de `directories::BaseDirs::config_dir()` (`~/.config` sous Linux, `%APPDATA%` sous Windows). Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier, et un mot de passe trouvé dans un fichier modifié à la main est ignoré.
+`Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, où `<dossier de configuration>` vient de `directories::BaseDirs::config_dir()` (`~/.config` sous Linux, `%APPDATA%` sous Windows). Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier, et un mot de passe trouvé dans un fichier modifié à la main est ignoré. L'enregistrement écrit `settings.toml.tmp` à côté du fichier puis le renomme en `settings.toml` : un arrêt brutal au milieu d'une sauvegarde ne peut donc pas laisser un fichier tronqué (qui serait chargé comme les valeurs par défaut).
 
 ## Comment fonctionne la visite guidée ?
 
@@ -237,6 +237,10 @@ La fonctionnalité `fake-lit` compile un petit exécutable qui répond à `--hel
 ### Comment ajouter ou modifier un texte de l'interface ?
 
 Ajoutez une variante à `Msg` dans `src/i18n.rs` et renseignez les deux éléments du tuple dans `t`. Le compilateur refuse le changement tant que les deux langues ne sont pas présentes. Ajoutez un test si le texte passe par une fonction qui insère des valeurs.
+
+### Pourquoi la fenêtre passe-t-elle par X11 sous Linux ?
+
+winit 0.30 ne signale les fichiers déposés que sur son moteur X11 ; son moteur Wayland ne gère pas le glisser-déposer. Dans la session Wayland par défaut d'Ubuntu, une fenêtre native ignorerait donc les fichiers glissés depuis le gestionnaire de fichiers. `prefer_x11`, dans `src/main.rs` (un crochet `event_loop_builder` de `eframe::NativeOptions`), force le moteur X11, qui passe par XWayland, dès que `DISPLAY` est défini. Sans `DISPLAY`, winit garde son choix par défaut et l'application s'ouvre quand même, avec le seul choix de fichiers par clic. La fonctionnalité Wayland ne peut pas être retirée de `Cargo.toml` : la fonctionnalité `accesskit` d'eframe active `winit/wayland` via `accesskit_winit`. La dépendance directe à `winit`, limitée à Linux, ne sert qu'à importer `EventLoopBuilderExtX11`.
 
 ### Pourquoi les processus enfants sont-ils lancés en groupe ?
 

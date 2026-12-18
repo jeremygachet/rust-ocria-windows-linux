@@ -53,7 +53,7 @@ Three seams keep the pieces testable:
 
 | Path | Role |
 |---|---|
-| `src/main.rs` | eframe bootstrap: logger, window size, `run_native` |
+| `src/main.rs` | eframe bootstrap: logger, window size, X11 preference on Linux, `run_native` |
 | `src/lib.rs` | Module declarations, `#![forbid(unsafe_code)]`, crate version |
 | `src/format.rs` | `OutputFormat`: command-line value and file extension |
 | `src/settings.rs` | `Settings`, defaults, clamping, TOML load and save |
@@ -78,7 +78,7 @@ The app never builds a shell command. `build_args` returns a list of `OsString` 
 ```
 lit parse <input> --format <markdown|text|json> -o <output>
     --ocr-backend ocria-nano --ocr-language <lang>
-    [--target-pages <pages>] [--password <password>] -q
+    [--target-pages <pages>] [--password=<password>] -q
 ```
 
 | Flag | Meaning |
@@ -86,9 +86,9 @@ lit parse <input> --format <markdown|text|json> -o <output>
 | `--format` | `markdown`, `text` or `json`, from `OutputFormat::cli_value` |
 | `-o <file>` | One output file. `lit` writes it once, at the end. |
 | `--ocr-backend ocria-nano` | Always passed, so conversions work offline once the model is installed |
-| `--ocr-language` | Setting `ocr_language`, `eng` by default |
+| `--ocr-language` | Setting `ocr_language`, `eng` by default. LiteParse 2.26.0 ignores it with the OCRia-nano backend, which picks the script of each line itself. |
 | `--target-pages` | Passed only when the setting is not empty |
-| `--password` | Passed only when a password is set |
+| `--password=<value>` | Passed only when a password is set, as one `--password=<value>` argument: `lit`'s parser reads a separate value that starts with `-` as an unknown option |
 | `-q` | Quiet |
 
 The app never passes `--extract-images`, so `lit` writes the single output file and nothing else. These flags were checked against the LiteParse 2.26.0 source (`src/main.rs` and `src/models.rs` of the `liteparse` crate).
@@ -122,7 +122,7 @@ Closing the window and cancelling are guaranteed to clean up; if the app itself 
 
 - `waiting`: a `VecDeque` of jobs in submission order.
 - `running`: a map from job id to its `CancelToken`.
-- `reserved`: the set of output paths claimed by running jobs.
+- `reserved`: the set of output paths claimed by running jobs, stored in lower case so that `Report.md` and `report.md` count as one file (they are on Windows and macOS).
 - `parallelism`, a `closed` flag and a count of live job threads, which `shutdown` waits on.
 
 A private function, `pump()`, runs after each submit, each job end and each `set_parallelism`. While fewer jobs run than `parallelism`, it pops the front of `waiting`. For each job it checks that the destination is still a directory; if not, it sends `Failed` with `JobError::DestinationMissing` and moves on. Otherwise it picks the output path with `next_free_path`, treating a path as taken when it exists on disk or sits in `reserved`, reserves it, sends `Started` and spawns one thread that calls the converter. A converter that panics is reported as a failed job and does not block the slot. When the thread returns, it releases the reservation, removes the job from `running`, sends `Succeeded`, `Failed` or `Cancelled` and pumps again; then the `notify` closure is called once for each event emitted.
@@ -130,7 +130,7 @@ A private function, `pump()`, runs after each submit, each job end and each `set
 Consequences:
 
 - Jobs start strictly in FIFO order, and never more than `parallelism` at once.
-- Reserving the name when the job starts means two parallel jobs for `a/report.pdf` and `b/report.pdf` get `report.md` and `report (1).md`.
+- Reserving the name when the job starts means two parallel jobs for `a/report.pdf` and `b/report.pdf` get `report.md` and `report (1).md`. The comparison ignores letter case, because `lit` only writes its output at the very end and the file system cannot be asked yet; on Linux this costs a harmless number in the rare case of two running jobs that differ only by case.
 - One failing job does not stop the others.
 - `set_parallelism` is the only setting the queue reads live. Everything else is snapshotted into the `JobSpec` when the file is added.
 - `shutdown` drops waiting jobs, cancels running ones and returns when their threads have ended.
@@ -150,7 +150,7 @@ A new `Msg` variant without both translations does not compile. Messages with va
 
 ## How are settings stored?
 
-`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored.
+`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored. Saving writes `settings.toml.tmp` next to the file and renames it over `settings.toml`, so a crash in the middle of a save cannot leave a truncated file (which would load as the defaults).
 
 ## How does the demo tour work?
 
@@ -237,6 +237,10 @@ The `fake-lit` feature builds a small executable that answers `--help`, `--versi
 ### How do I add or change a user-facing string?
 
 Add a variant to `Msg` in `src/i18n.rs` and fill both tuple elements in `t`. The compiler rejects the change until both languages exist. Add a test if the string has a helper with values.
+
+### Why does the window go through X11 on Linux?
+
+winit 0.30 reports dropped files on its X11 backend only; its Wayland backend has no drag-and-drop support. On Ubuntu's default Wayland session a native window would therefore ignore files dragged from the file manager. `prefer_x11` in `src/main.rs` (an `event_loop_builder` hook of `eframe::NativeOptions`) forces the X11 backend, which runs through XWayland, whenever `DISPLAY` is set. Without `DISPLAY` winit keeps its default and the app still opens, with click-to-browse only. The Wayland feature itself cannot be switched off in `Cargo.toml`: eframe's `accesskit` feature enables `winit/wayland` through `accesskit_winit`. The direct `winit` dependency, limited to Linux, exists only to import `EventLoopBuilderExtX11`.
 
 ### Why are the child processes started as groups?
 

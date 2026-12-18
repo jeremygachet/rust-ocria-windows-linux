@@ -11,7 +11,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 | Operating system | Windows 10 or 11 (x86_64), or Ubuntu 22.04 or later (x86_64). macOS is not tested. |
 | Rust toolchain | Needed to install LiteParse with `cargo`, and to build the app from source. |
 | LiteParse | Provides the `lit` command that does the conversion. |
-| OCRia-nano model | About 60 MB, downloaded once with `lit models pull ocria-nano`. |
+| OCRia-nano model | About 90 MB, downloaded once with `lit models pull ocria-nano`. |
 | Hardware | A CPU is enough. OCRia-nano is a small model of 8 to 32 million parameters. |
 
 ## How do I install LiteParse, the model and the app?
@@ -84,8 +84,10 @@ The menu button (☰) at the top right of the window has three entries: **Settin
 
 1. **Choose the format.** The list offers Markdown (default), Text and JSON. The choice is remembered and applies to the files you add afterwards.
 2. **Choose the destination folder.** The folder button next to **Destination** shows the last folder name of the current destination, for example `…/Documents`, and the full path as a tooltip. Click it to pick another folder. The first-launch default is your Documents folder, or your home folder if there is none.
-3. **Add PDFs.** Drag them onto the window, or click the drop zone, which reads "Drop PDFs here or click to browse", and pick files in the dialog (multi-select). The zone highlights while files hover over the window. The line under the drop zone shows how many files fit, for example "up to 10 files at once".
+3. **Add PDFs.** Drag them onto the window (on Ubuntu, see the note below the steps), or click the drop zone, which reads "Drop PDFs here or click to browse", and pick files in the dialog (multi-select). The zone highlights while files hover over the window. The line under the drop zone shows how many files fit, for example "up to 10 files at once".
 4. **Watch the list.** Conversion starts immediately; there is no start button.
+
+On Ubuntu, the window opens through X11 (XWayland on the default Wayland session) because dropping files from the file manager does not work in a native Wayland window. This needs no action from you. If your session has no X server (the `DISPLAY` variable is empty), the window is native Wayland and ignores dropped files: click the drop zone instead.
 
 Each file gets one row:
 
@@ -108,7 +110,7 @@ The app keeps files whose name ends in `.pdf`, in any letter case, and ignores f
 
 ### Where do the files go, and what are they called?
 
-Into the destination folder, named after the PDF: `report.pdf` becomes `report.md`, `report.txt` or `report.json` depending on the format. The app never overwrites. If the name exists, it writes `report (1).md`, then `report (2).md`, and so on. Two files with the same name from different folders get different outputs, even when they run in parallel. Accents, spaces and parentheses in names are kept: `Relevé été 2026 (copie).pdf` gives `Relevé été 2026 (copie).md`.
+Into the destination folder, named after the PDF: `report.pdf` becomes `report.md`, `report.txt` or `report.json` depending on the format. The app never overwrites. If the name exists, it writes `report (1).md`, then `report (2).md`, and so on. Two files with the same name from different folders get different outputs, even when they run in parallel, and names that differ only by letter case (`Report.pdf` and `report.pdf`) count as the same name. Accents, spaces and parentheses in names are kept: `Relevé été 2026 (copie).pdf` gives `Relevé été 2026 (copie).md`.
 
 The destination must exist when a file starts converting. If you deleted the folder after adding the file, that row fails with "The destination folder does not exist" and the next rows continue.
 
@@ -138,7 +140,7 @@ Most settings are in the Settings window: open the menu (☰), then **Settings**
 | Destination folder | Main screen | Documents folder | An existing folder when the file starts | Yes |
 | Parallel conversions | Settings window | 2 | 1 to 16 | Yes |
 | Maximum PDFs at once | Settings window | 10 | 1 to 500 | Yes |
-| OCR language | Settings window | `eng` | Lowercase letters, `_` and `+`, for example `eng`, `fra+eng` | Yes |
+| OCR language | Settings window | `eng` | Lowercase letters, `_` and `+`, for example `eng`, `fra+eng`. No effect for now, see the FAQ. | Yes |
 | Pages to convert | Settings window | Empty (all pages) | Ranges such as `1-5,10` | Yes |
 | PDF password | Settings window | Empty | Any text | No, memory only |
 | LiteParse executable | Settings window | Automatic (`PATH`) | A file that exists | Yes |
@@ -211,7 +213,7 @@ Yes. Enter ranges in **Pages to convert** in the settings, for example `1-5,10`.
 
 ### Which languages can OCRia-nano Desktop read?
 
-The **OCR language** setting is passed to `lit` as `--ocr-language`. The default is `eng`. The app only checks the format of the code (lowercase letters, `_` and `+`); the languages that work depend on LiteParse and on the model, so check the LiteParse documentation for your version.
+OCRia-nano picks the script of each text line by itself, so you do not have to choose a language. The **OCR language** setting is still passed to `lit` as `--ocr-language` (default `eng`), but LiteParse 2.26.0 ignores it with the OCRia-nano backend: changing it, for example to `fra+eng`, gives the same output. The app only checks the format of the code (lowercase letters, `_` and `+`). Check the LiteParse documentation if a later version starts to use it.
 
 ### Is OCRia-nano free for commercial use?
 

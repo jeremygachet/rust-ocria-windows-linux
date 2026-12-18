@@ -41,6 +41,11 @@ thiserror = "2.0.21"
 toml = "1.2.3"
 which = "8.0.7"
 
+# Only for `EventLoopBuilderExtX11` (see `main.rs`); the version and features are those eframe
+# already uses, so no new crate is built.
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
+
 [dev-dependencies]
 egui_kittest = "0.38.1"
 tempfile = "3.27.0"

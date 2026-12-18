@@ -173,8 +173,8 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
             "Le modèle OCRia-nano n'est pas installé",
         ),
         Msg::ModelMissingBody => (
-            "It is downloaded once (about 60 MB) and then works offline.",
-            "Il est téléchargé une seule fois (environ 60 Mo), puis fonctionne hors connexion.",
+            "It is downloaded once (about 90 MB) and then works offline.",
+            "Il est téléchargé une seule fois (environ 90 Mo), puis fonctionne hors connexion.",
         ),
         Msg::ModelIncomplete => (
             "The OCRia-nano model is incomplete. Install it again.",
@@ -251,12 +251,12 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::HelpInstallBody => (
             "The app needs LiteParse and its `lit` command: install it with \
              `cargo install liteparse`.\n\
-             The OCRia-nano model is downloaded once (about 60 MB). Click \"Install the \
+             The OCRia-nano model is downloaded once (about 90 MB). Click \"Install the \
              OCRia-nano model\" in the app, or run `lit models pull ocria-nano` in a terminal. \
              This is the only download: afterwards, conversions work offline.",
             "L'application a besoin de LiteParse et de sa commande `lit` : installez-le avec \
              `cargo install liteparse`.\n\
-             Le modèle OCRia-nano se télécharge une seule fois (environ 60 Mo). Cliquez sur \
+             Le modèle OCRia-nano se télécharge une seule fois (environ 90 Mo). Cliquez sur \
              « Installer le modèle OCRia-nano » dans l'application, ou lancez \
              `lit models pull ocria-nano` dans un terminal. C'est le seul téléchargement : \
              ensuite, les conversions fonctionnent hors connexion.",
@@ -279,7 +279,9 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              (default 2).\n\
              Maximum PDFs at once: how many PDFs can be waiting or running together, from 1 to \
              500 (default 10).\n\
-             OCR language: the language code passed to LiteParse (default eng).\n\
+             OCR language: the language code passed to LiteParse (default eng). OCRia-nano \
+             picks the script of each line by itself, so this value currently has no effect on \
+             the result.\n\
              Pages to convert: empty for all pages, or a list such as 1-5,10.\n\
              PDF password: used for password-protected PDFs. Kept in memory only, never saved.\n\
              LiteParse executable: leave it on Automatic to find `lit` on the PATH, or browse to \
@@ -294,7 +296,9 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              (2 par défaut).\n\
              Nombre maximal de PDF à la fois : nombre de PDF pouvant attendre ou être convertis \
              ensemble, de 1 à 500 (10 par défaut).\n\
-             Langue de l'OCR : le code de langue transmis à LiteParse (eng par défaut).\n\
+             Langue de l'OCR : le code de langue transmis à LiteParse (eng par défaut). \
+             OCRia-nano choisit lui-même l'écriture de chaque ligne : cette valeur n'a pour \
+             l'instant aucun effet sur le résultat.\n\
              Pages à convertir : vide pour toutes les pages, ou une liste comme 1-5,10.\n\
              Mot de passe du PDF : sert pour les PDF protégés par mot de passe. Conservé en \
              mémoire uniquement, jamais enregistré.\n\

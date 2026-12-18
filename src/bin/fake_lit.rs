@@ -5,7 +5,8 @@
 //! (`key=value` lines): `help=llvm`, `models=installed|incomplete|missing`,
 //! `pull=fail|sleep` (`sleep` prints the progress, then waits as long as a `SLEEP` input does
 //! before installing the model). `lit parse` reacts to the (trimmed) content of its input file:
-//! `FAIL`, `SLEEP`, `NOOUT`, anything else succeeds.
+//! `FAIL`, `SLEEP`, `NOOUT`, anything else succeeds. It rejects a `--password` followed by a
+//! separate value that starts with `-`, as the real CLI does.
 
 use std::env;
 use std::ffi::OsString;
@@ -135,6 +136,18 @@ fn parse(args: &[OsString]) -> io::Result<u8> {
         .position(|a| a == "-o")
         .and_then(|i| args.get(i + 1))
         .ok_or_else(|| io::Error::other("parse: missing -o <output>"))?;
+    // Like clap without `allow_hyphen_values`: a separate `--password` value that starts with
+    // `-` is read as an option, so the password must travel as `--password=<value>`.
+    let option_like_password = args
+        .windows(2)
+        .find(|pair| pair[0] == "--password" && pair[1].to_string_lossy().starts_with('-'));
+    if let Some(pair) = option_like_password {
+        eprintln!(
+            "error: unexpected argument '{}' found",
+            pair[1].to_string_lossy()
+        );
+        return Ok(2);
+    }
     let content = fs::read_to_string(input)?;
     match content.trim() {
         "FAIL" => {

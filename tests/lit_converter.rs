@@ -46,6 +46,28 @@ fn converts_and_passes_unicode_paths() {
 }
 
 #[test]
+fn password_starting_with_a_dash_reaches_lit_as_a_value() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let lit = support::fake_lit_in(dir.path(), "");
+    let input = input_with(dir.path(), "locked.pdf", "OK");
+    let output = dir.path().join("locked.md");
+    let mut req = request(input, output.clone());
+    req.password = Some("-Tr0ub4dor x".into());
+
+    LitConverter::new(lit)
+        .convert(&req, &CancelToken::new())
+        .expect("a password that looks like an option is still a value");
+
+    let written = fs::read_to_string(&output).expect("output was written");
+    assert!(
+        written
+            .lines()
+            .any(|line| line == "--password=-Tr0ub4dor x"),
+        "arguments seen by lit: {written}"
+    );
+}
+
+#[test]
 fn failure_keeps_last_20_stderr_lines_and_removes_output() {
     let dir = tempfile::tempdir().expect("tempdir");
     let lit = support::fake_lit_in(dir.path(), "");

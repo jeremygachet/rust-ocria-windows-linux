@@ -11,7 +11,7 @@ OCRia-nano Desktop est une application de bureau gratuite et locale qui converti
 | Système d'exploitation | Windows 10 ou 11 (x86_64), ou Ubuntu 22.04 et suivantes (x86_64). macOS n'est pas testé. |
 | Chaîne d'outils Rust | Pour installer LiteParse avec `cargo`, et pour compiler l'application depuis les sources. |
 | LiteParse | Fournit la commande `lit`, qui réalise la conversion. |
-| Modèle OCRia-nano | Environ 60 Mo, téléchargés une fois avec `lit models pull ocria-nano`. |
+| Modèle OCRia-nano | Environ 90 Mo, téléchargés une fois avec `lit models pull ocria-nano`. |
 | Matériel | Un processeur suffit. OCRia-nano est un petit modèle de 8 à 32 millions de paramètres. |
 
 ## Comment installer LiteParse, le modèle et l'application ?
@@ -84,8 +84,10 @@ Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrée
 
 1. **Choisissez le format.** La liste propose Markdown (par défaut), texte et JSON. Le choix est mémorisé et s'applique aux fichiers que vous ajoutez ensuite.
 2. **Choisissez le dossier de destination.** Le bouton placé à côté de **Destination** affiche le nom du dernier dossier du chemin actuel, par exemple `…/Documents`, et le chemin complet dans une infobulle. Cliquez dessus pour choisir un autre dossier. Au premier lancement, la destination est votre dossier Documents, ou à défaut votre dossier personnel.
-3. **Ajoutez des PDF.** Glissez-les sur la fenêtre, ou cliquez sur la zone de dépôt (« Déposez vos PDF ici ou cliquez pour les choisir ») et sélectionnez des fichiers dans la boîte de dialogue (sélection multiple). La zone se met en surbrillance quand des fichiers survolent la fenêtre. La ligne sous la zone de dépôt indique combien de fichiers peuvent entrer, par exemple « jusqu'à 10 fichiers à la fois ».
+3. **Ajoutez des PDF.** Glissez-les sur la fenêtre (sous Ubuntu, voir la remarque sous les étapes), ou cliquez sur la zone de dépôt (« Déposez vos PDF ici ou cliquez pour les choisir ») et sélectionnez des fichiers dans la boîte de dialogue (sélection multiple). La zone se met en surbrillance quand des fichiers survolent la fenêtre. La ligne sous la zone de dépôt indique combien de fichiers peuvent entrer, par exemple « jusqu'à 10 fichiers à la fois ».
 4. **Suivez la liste.** La conversion démarre aussitôt ; il n'y a pas de bouton de démarrage.
+
+Sous Ubuntu, la fenêtre s'ouvre via X11 (XWayland dans la session Wayland par défaut), car le dépôt de fichiers depuis le gestionnaire de fichiers ne fonctionne pas dans une fenêtre Wayland native. Vous n'avez rien à faire. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez alors sur la zone de dépôt.
 
 Chaque fichier occupe une ligne :
 
@@ -108,7 +110,7 @@ L'application garde les fichiers dont le nom se termine par `.pdf`, en majuscule
 
 ### Où vont les fichiers, et comment s'appellent-ils ?
 
-Dans le dossier de destination, sous le nom du PDF : `rapport.pdf` donne `rapport.md`, `rapport.txt` ou `rapport.json` selon le format. L'application n'écrase jamais rien. Si le nom existe, elle écrit `rapport (1).md`, puis `rapport (2).md`, et ainsi de suite. Deux fichiers de même nom venant de dossiers différents obtiennent des sorties différentes, même s'ils s'exécutent en parallèle. Les accents, les espaces et les parenthèses des noms sont conservés : `Relevé été 2026 (copie).pdf` donne `Relevé été 2026 (copie).md`.
+Dans le dossier de destination, sous le nom du PDF : `rapport.pdf` donne `rapport.md`, `rapport.txt` ou `rapport.json` selon le format. L'application n'écrase jamais rien. Si le nom existe, elle écrit `rapport (1).md`, puis `rapport (2).md`, et ainsi de suite. Deux fichiers de même nom venant de dossiers différents obtiennent des sorties différentes, même s'ils s'exécutent en parallèle, et des noms qui ne diffèrent que par la casse (`Rapport.pdf` et `rapport.pdf`) comptent comme un même nom. Les accents, les espaces et les parenthèses des noms sont conservés : `Relevé été 2026 (copie).pdf` donne `Relevé été 2026 (copie).md`.
 
 Le dossier de destination doit exister au moment où la conversion d'un fichier démarre. Si vous l'avez supprimé après avoir ajouté le fichier, cette ligne passe en échec avec « Le dossier de destination n'existe pas. » et les lignes suivantes continuent.
 
@@ -138,7 +140,7 @@ La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le men
 | Dossier de destination | Écran principal | Dossier Documents | Un dossier existant au démarrage du fichier | Oui |
 | Conversions en parallèle | Fenêtre Réglages | 2 | De 1 à 16 | Oui |
 | Nombre maximal de PDF à la fois | Fenêtre Réglages | 10 | De 1 à 500 | Oui |
-| Langue de l'OCR | Fenêtre Réglages | `eng` | Lettres minuscules, `_` et `+`, par exemple `eng`, `fra+eng` | Oui |
+| Langue de l'OCR | Fenêtre Réglages | `eng` | Lettres minuscules, `_` et `+`, par exemple `eng`, `fra+eng`. Sans effet pour l'instant, voir la FAQ. | Oui |
 | Pages à convertir | Fenêtre Réglages | Vide (toutes les pages) | Plages comme `1-5,10` | Oui |
 | Mot de passe du PDF | Fenêtre Réglages | Vide | Tout texte | Non, en mémoire seulement |
 | Exécutable LiteParse | Fenêtre Réglages | Automatique (`PATH`) | Un fichier existant | Oui |
@@ -211,7 +213,7 @@ Oui. Saisissez des plages dans **Pages à convertir** dans les réglages, par ex
 
 ### Quelles langues OCRia-nano Desktop sait-il lire ?
 
-Le réglage **Langue de l'OCR** est transmis à `lit` sous la forme `--ocr-language`. La valeur par défaut est `eng`. L'application ne contrôle que la forme du code (lettres minuscules, `_` et `+`) ; les langues qui fonctionnent dépendent de LiteParse et du modèle ; consultez donc la documentation de LiteParse pour votre version.
+OCRia-nano choisit lui-même l'écriture de chaque ligne de texte : vous n'avez donc pas de langue à choisir. Le réglage **Langue de l'OCR** est tout de même transmis à `lit` sous la forme `--ocr-language` (`eng` par défaut), mais LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano : le modifier, par exemple en `fra+eng`, donne le même résultat. L'application ne contrôle que la forme du code (lettres minuscules, `_` et `+`). Consultez la documentation de LiteParse si une version ultérieure l'utilise.
 
 ### OCRia-nano est-il gratuit pour un usage commercial ?
 

@@ -4,7 +4,7 @@
 
 OCRia-nano Desktop est une application de bureau gratuite et locale qui convertit des PDF en Markdown, texte ou JSON avec OCRia-nano de LlamaIndex, sous Windows et Ubuntu.
 
-<!-- TODO: ajouter une capture d'écran de la fenêtre principale dans docs/images/main-window.png, texte alternatif : « Fenêtre principale d'OCRia-nano Desktop avec une zone de dépôt, une liste de formats, un bouton de destination et la liste des fichiers convertis » -->
+![Fenêtre principale d'OCRia-nano Desktop avec une zone de dépôt, une liste de formats, un bouton de destination et la liste des fichiers convertis](docs/images/main-window.fr.png)
 
 Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et un dossier de destination, et les fichiers sont convertis sur votre ordinateur. L'application est une interface graphique pour `lit`, l'outil en ligne de commande de [LiteParse](https://github.com/run-llama/liteparse), l'analyseur de documents open source et local de LlamaIndex. OCRia-nano est le petit modèle d'OCR et de mise en page (de 8 à 32 millions de paramètres) que `lit` exécute sur le processeur. LlamaIndex publie les deux ; cette application est un projet distinct qui se contente de les appeler.
 
@@ -32,7 +32,7 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 | Moteur de conversion | `lit parse` de LiteParse, toujours avec `--ocr-backend ocria-nano` |
 | Conversions en parallèle | 2 par défaut, de 1 à 16 |
 | PDF à la fois | 10 par défaut, de 1 à 500 |
-| Langue de l'OCR | `eng` par défaut |
+| Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
 | Langues de l'interface | Français, anglais |
 | Boîte à outils graphique | [egui](https://github.com/emilk/egui) via eframe, en Rust |
 | Réseau | Aucun pendant la conversion ; seul le téléchargement du modèle, que vous déclenchez vous-même, utilise le réseau. |
@@ -47,7 +47,7 @@ L'application a besoin de trois éléments sur votre ordinateur : `lit` de Lite
 
 1. Installez Rust avec [rustup](https://rustup.rs) si ce n'est pas déjà fait. Sous Windows, rustup vous demande aussi d'installer les outils de compilation C++ de Microsoft.
 2. Installez LiteParse avec `cargo install liteparse` ; le [crate liteparse sur crates.io](https://crates.io/crates/liteparse) fournit le programme `lit`. Vérifiez avec `lit --help` : la première ligne doit commencer par « OSS document parsing tool ».
-3. Installez le modèle, environ 60 Mo, une seule fois : cliquez sur **Installer le modèle OCRia-nano** dans l'application, ou lancez `lit models pull ocria-nano` dans un terminal.
+3. Installez le modèle, environ 90 Mo, une seule fois : cliquez sur **Installer le modèle OCRia-nano** dans l'application, ou lancez `lit models pull ocria-nano` dans un terminal.
 4. Procurez-vous l'application : téléchargez l'artefact `ocria-nano-desktop-ubuntu-latest` ou `ocria-nano-desktop-windows-latest` d'une exécution réussie du [workflow CI](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), ou compilez-la avec `cargo install --path .` depuis un clone de ce dépôt.
 
 Vous pouvez lancer l'application avant l'étape 3 : elle affiche alors un bandeau qui nomme l'élément manquant, avec un bouton **Installer le modèle OCRia-nano** quand c'est le modèle qui manque, et n'accepte aucun fichier tant que la vérification n'est pas réussie. Le [guide d'utilisation](docs/user-guide.fr.md) détaille chaque étape avec les messages exacts. Pour compiler sous Ubuntu, quelques bibliothèques système sont nécessaires ; le [guide technique](docs/technical.fr.md) les liste.
@@ -89,6 +89,10 @@ Ouvrez le menu (☰), choisissez **Réglages**, saisissez le mot de passe dans *
 
 Non. Si `rapport.md` existe déjà dans le dossier de destination, le nouveau fichier s'appelle `rapport (1).md`, puis `rapport (2).md`, et ainsi de suite.
 
+### Le glisser-déposer fonctionne-t-il dans la session Wayland d'Ubuntu ?
+
+Oui. Sous Linux, l'application demande une fenêtre X11, qui passe par XWayland dans une session Wayland, car les fichiers déposés ne sont signalés que là. Si votre session n'a pas de serveur X (la variable `DISPLAY` est vide), la fenêtre est en Wayland natif et ignore les fichiers déposés : cliquez sur la zone de dépôt pour choisir les fichiers.
+
 ### OCRia-nano Desktop fonctionne-t-il sous macOS ?
 
 OCRia-nano Desktop n'a pas été testé sous macOS. Les plateformes prises en charge sont Windows 10 et 11 et Ubuntu 22.04 et suivantes.
@@ -107,4 +111,4 @@ L'application arrête tous les processus `lit` en cours, avec ceux qu'ils ont la
 
 ## Sous quelle licence OCRia-nano Desktop est-il distribué ?
 
-OCRia-nano Desktop est distribué sous licence MIT OR Apache-2.0, au choix. LiteParse et les poids d'OCRia-nano ont leurs propres licences ; voir la question sur l'usage commercial plus haut.
+OCRia-nano Desktop est distribué sous licence MIT OR Apache-2.0, au choix : voir [LICENSE-MIT](LICENSE-MIT) et [LICENSE-APACHE](LICENSE-APACHE). LiteParse et les poids d'OCRia-nano ont leurs propres licences ; voir la question sur l'usage commercial plus haut.
