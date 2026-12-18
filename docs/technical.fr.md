@@ -232,6 +232,16 @@ Les tests de la file dépendent du temps. Après une modification de `src/queue.
 for i in 1 2 3 4 5; do cargo t queue || break; done
 ```
 
+### Comment régénérer les captures d'écran ?
+
+Les images de `docs/images` (`main-window.png`, `main-window.fr.png`, `main-window.dark.png` et `main-window.dark.fr.png` : thème clair et thème sombre, en anglais et en français) sont dessinées par un test à activer soi-même. Il fait le rendu de la vraie fenêtre avec `egui_kittest` et wgpu : il faut donc un GPU ou un pilote Vulkan logiciel (sous Debian ou Ubuntu : `apt-get install mesa-vulkan-drivers`). Il se trouve dans `tests/screenshots.rs`, derrière la fonctionnalité `screenshots`, et porte `#[ignore]` : `cargo t` et la CI le compilent sans jamais l'exécuter. Pour réécrire les quatre images :
+
+```
+cargo test --features screenshots --test screenshots -- --ignored
+```
+
+`OCRIA_SCREENSHOT_DIR` les écrit dans un autre dossier. Ouvrez chaque image avant de la valider : la fenêtre doit être entière, le texte lisible, et la zone de dépôt bleu clair sur une fenêtre blanche dans le thème clair.
+
 ## Que fait la CI ?
 
 `.github/workflows/ci.yml` s'exécute à chaque push et à chaque pull request, sur `ubuntu-latest` et `windows-latest`. Chaque job installe la chaîne d'outils Rust stable avec rustfmt et clippy, restaure le cache Cargo, installe sous Linux les bibliothèques Ubuntu citées plus haut, puis lance :

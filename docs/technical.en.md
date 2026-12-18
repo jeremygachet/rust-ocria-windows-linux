@@ -232,6 +232,16 @@ Queue tests depend on timing. After changing `src/queue.rs`, run them several ti
 for i in 1 2 3 4 5; do cargo t queue || break; done
 ```
 
+### How do I regenerate the screenshots?
+
+The images in `docs/images` (`main-window.png`, `main-window.fr.png`, `main-window.dark.png` and `main-window.dark.fr.png`: light and dark theme, English and French) are drawn by an opt-in test. It renders the real window with `egui_kittest` and wgpu, so it needs a GPU or a software Vulkan driver (on Debian or Ubuntu: `apt-get install mesa-vulkan-drivers`). It lives in `tests/screenshots.rs`, behind the `screenshots` feature and marked `#[ignore]`: `cargo t` and the CI compile it but never run it. To rewrite the four images:
+
+```
+cargo test --features screenshots --test screenshots -- --ignored
+```
+
+`OCRIA_SCREENSHOT_DIR` writes them to another folder. Open every image before committing it: the window must be complete, the text readable, and the drop zone light blue on a white window in the light theme.
+
 ## What does the CI do?
 
 `.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest` and `windows-latest`. Each job installs the Rust stable toolchain with rustfmt and clippy, restores the Cargo cache, installs the Ubuntu libraries listed above on Linux, then runs:
