@@ -461,7 +461,12 @@ mod tests {
 
     /// An app whose own engine check can no longer answer: the tests send the answers themselves.
     fn app_without_engine_check() -> OcriaApp {
-        let mut app = OcriaApp::with_settings(egui::Context::default(), Settings::default(), None);
+        // A first launch opens the demo tour, which ignores dropped files.
+        let settings = Settings {
+            demo_tour_seen: true,
+            ..Settings::default()
+        };
+        let mut app = OcriaApp::with_settings(egui::Context::default(), settings, None);
         // `with_settings` started check number 1. Renumber, so that its answer is outdated.
         app.engine_check = 10;
         app.model.state.engine = EngineStatus::Checking;
