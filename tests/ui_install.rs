@@ -17,7 +17,7 @@ use ocria_nano_desktop::engine::search::SearchPlaces;
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::settings::Settings;
 use ocria_nano_desktop::ui::OcriaApp;
-use support::{fake_cargo_in, wait_for_engine, wait_until};
+use support::{fake_cargo_in, fake_lit_in, wait_for_engine, wait_until};
 use tempfile::TempDir;
 
 const DIALOG_TITLE: &str = "Install LiteParse?";
@@ -204,6 +204,32 @@ fn after_not_now_the_banner_button_installs_without_asking_again() {
         app.query_by_label("Drop PDFs here or click to browse")
             .is_some()
     );
+}
+
+#[test]
+fn a_lit_that_is_not_liteparse_is_replaced_from_the_banner_without_a_question() {
+    let scenario = Scenario::new("models=missing\n");
+    // LLVM's test runner, set as the executable: the one the app finds first.
+    let llvm_dir = scenario.dir.path().join("llvm");
+    fs::create_dir(&llvm_dir).expect("create the LLVM folder");
+    let llvm = fake_lit_in(&llvm_dir, "help=llvm\n");
+    let mut app = scenario.app_with(Settings {
+        lit_path: Some(llvm),
+        ..scenario.settings()
+    });
+    settle(&mut app, &EngineStatus::NotLiteParse);
+
+    // The question of the first launch is for a computer without any `lit`.
+    assert!(app.query_by_label(DIALOG_TITLE).is_none());
+    assert!(!scenario.cargo_was_run());
+
+    app.get_by_label(BANNER_BUTTON).click();
+    app.run_steps(2);
+    wait_for_engine(&mut app, &EngineStatus::ModelMissing);
+    app.run();
+
+    assert_eq!(scenario.cargo_arguments(), CARGO_ARGS);
+    assert!(app.query_by_label(MODEL_BUTTON).is_some());
 }
 
 #[test]

@@ -67,7 +67,7 @@ L'application commence par vérifier LiteParse et le modèle, ce qui prend un in
 | Installation de LiteParse… cela peut prendre plusieurs minutes | L'application exécute `cargo install` | Patientez, ou cliquez sur **Annuler**. La dernière ligne affichée par cargo apparaît sous le titre. |
 | LiteParse n'a pas pu être installé | `cargo install` a échoué | Lisez les dernières lignes de l'erreur de cargo dans le bandeau, corrigez la cause, cliquez sur **Réessayer**. |
 | Rust est nécessaire pour installer LiteParse | La commande `cargo` est introuvable | Installez Rust depuis [rustup.rs](https://rustup.rs), puis cliquez sur **Réessayer**. |
-| Le programme `lit` trouvé sur cet ordinateur n'est pas LiteParse | Tous les `lit` trouvés sont d'autres programmes | Lancez `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin de LiteParse dans **Réglages**. |
+| Le programme `lit` trouvé sur cet ordinateur n'est pas LiteParse | Tous les `lit` trouvés sont d'autres programmes | Cliquez sur **Installer LiteParse**, ou lancez `cargo install liteparse` puis cliquez sur **Réessayer**, ou indiquez le chemin de LiteParse dans **Réglages**. |
 | Le modèle OCRia-nano n'est pas installé | `lit` est correct, le modèle n'est pas téléchargé | Cliquez sur **Installer le modèle OCRia-nano**. |
 | Le modèle OCRia-nano est incomplet | Un téléchargement précédent s'est arrêté en route | Réinstallez le modèle avec le même bouton. |
 
@@ -80,11 +80,11 @@ Quand LiteParse manque et que vous n'avez pas encore répondu, une boîte de dia
 - la commande qu'elle va exécuter, telle quelle : `cargo install liteparse --version =2.26.0 --locked` ;
 - que cette commande télécharge des composants depuis crates.io et les compile sur cet ordinateur, ce qui exige une connexion à Internet et peut prendre plusieurs minutes ;
 - qu'il faut Rust (la commande `cargo`), CMake et un compilateur C++ (sous Windows, les Microsoft C++ Build Tools) ;
-- que LiteParse est installé pour votre compte utilisateur uniquement, dans le dossier `bin` de cargo.
+- où il range ses fichiers : LiteParse est installé pour votre compte utilisateur uniquement, sa commande `lit` va dans le dossier `bin` de cargo, les composants téléchargés sont gardés dans des dossiers de cache de votre profil utilisateur, la compilation utilise aussi un dossier temporaire, et rien d'autre n'est modifié sur l'ordinateur.
 
-Rien ne s'exécute avant votre clic sur **Installer**. **Plus tard** et la touche Échap ferment la boîte sans rien installer ; un clic à côté de la boîte ne fait rien. Chacune de ces réponses est définitive : la boîte ne revient pas, et le bandeau garde un bouton **Installer LiteParse** pour plus tard. Si vous fermez l'application sans répondre, rien n'est enregistré et la boîte revient au lancement suivant. La boîte ne s'ouvre que si aucun `lit` n'est trouvé. Le bandeau d'un `lit` qui n'est pas LiteParse n'a pas de bouton d'installation.
+Rien ne s'exécute avant votre clic sur **Installer**. **Plus tard** et la touche Échap ferment la boîte sans rien installer ; un clic à côté de la boîte ne fait rien. Chacune de ces réponses est définitive : la boîte ne revient pas, et le bandeau garde un bouton **Installer LiteParse** pour plus tard. Si vous fermez l'application sans répondre, rien n'est enregistré et la boîte revient au lancement suivant. La boîte ne s'ouvre que si aucun `lit` n'est trouvé. Le bandeau d'un `lit` qui n'est pas LiteParse a lui aussi le bouton **Installer LiteParse**, mais aucune question ne le précède : votre clic est la réponse.
 
-Après votre clic sur **Installer**, le bandeau affiche « Installation de LiteParse… cela peut prendre plusieurs minutes », avec un indicateur d'activité et la dernière ligne affichée par cargo. **Annuler** tue cargo avec tous les processus qu'il a lancés, puis l'application vérifie de nouveau. Fermer la fenêtre arrête aussi l'installation. Quand cargo réussit, l'application vérifie de nouveau et trouve `lit` dans le dossier `bin` de cargo. Le bandeau du modèle suit en général, car le modèle a son propre bouton. Si cargo échoue, le bandeau affiche ses dernières lignes, en anglais, avec **Réessayer**.
+Après votre clic sur **Installer**, le bandeau affiche « Installation de LiteParse… cela peut prendre plusieurs minutes », avec un indicateur d'activité et la dernière ligne affichée par cargo. **Annuler** tue cargo avec tous les processus qu'il a lancés, puis l'application vérifie de nouveau. Cargo ne peut pas faire le ménage après avoir été tué ; voir « Est-il sûr de laisser OCRia-nano Desktop installer LiteParse ? » plus bas. Fermer la fenêtre arrête aussi l'installation. Quand cargo réussit, l'application vérifie de nouveau et trouve `lit` dans le dossier `bin` de cargo. Le bandeau du modèle suit en général, car le modèle a son propre bouton. Si cargo échoue, le bandeau affiche ses dernières lignes, en anglais, avec **Réessayer**.
 
 ### Que contient la visite guidée ?
 
@@ -192,7 +192,7 @@ L'application a cherché `lit` à trois endroits, dans cet ordre : le fichier i
 
 ### Pourquoi l'application indique-t-elle que `lit` n'est pas LiteParse ?
 
-Aucun des programmes `lit` trouvés par l'application n'a affiché « OSS document parsing tool » en réponse à `lit --help`. Sous Ubuntu, l'un d'eux est en général l'outil de test `lit` de LLVM. Ce bandeau n'a pas de bouton d'installation : lancez `cargo install liteparse` dans un terminal, puis cliquez sur **Réessayer**. L'application essaie chaque `lit` dans l'ordre indiqué plus haut et garde le premier qui est LiteParse : le `lit` de LLVM, en tête de votre `PATH`, n'a donc plus d'importance une fois LiteParse dans `~/.cargo/bin`. Pour utiliser un `lit` rangé ailleurs, cliquez sur **Parcourir…** à côté de **Exécutable LiteParse** dans **Réglages**.
+Aucun des programmes `lit` trouvés par l'application n'a affiché « OSS document parsing tool » en réponse à `lit --help`. Sous Ubuntu, l'un d'eux est en général l'outil de test `lit` de LLVM. Cliquez sur **Installer LiteParse** dans le bandeau, ou lancez `cargo install liteparse` dans un terminal puis cliquez sur **Réessayer**. L'application essaie chaque `lit` dans l'ordre indiqué plus haut et garde le premier qui est LiteParse : le `lit` de LLVM, en tête de votre `PATH`, n'a donc plus d'importance une fois LiteParse dans `~/.cargo/bin`. Pour utiliser un `lit` rangé ailleurs, cliquez sur **Parcourir…** à côté de **Exécutable LiteParse** dans **Réglages**.
 
 ### Pourquoi l'application indique-t-elle que le modèle n'est pas installé ou est incomplet ?
 
@@ -200,7 +200,7 @@ L'application exécute `lit models list` et exige une ligne qui commence par `oc
 
 ### Pourquoi l'installation de LiteParse a-t-elle échoué ?
 
-Le bandeau « LiteParse n'a pas pu être installé » affiche les dernières lignes de la sortie d'erreur de cargo, en anglais. Parmi les causes possibles : un réseau ou un pare-feu qui bloque crates.io ou github.com, ou l'absence de CMake ou d'un compilateur C++. Corrigez la cause, puis cliquez sur **Réessayer**. Pour lire la sortie complète, lancez dans un terminal la commande de la boîte de dialogue : `cargo install liteparse --version =2.26.0 --locked`.
+Le bandeau « LiteParse n'a pas pu être installé » affiche les dernières lignes de la sortie d'erreur de cargo, en anglais. Parmi les causes possibles : un réseau ou un pare-feu qui bloque l'un des hôtes cités dans « Est-il sûr de laisser OCRia-nano Desktop installer LiteParse ? », ou l'absence de CMake ou d'un compilateur C++. Corrigez la cause, puis cliquez sur **Réessayer**. Pour lire la sortie complète, lancez dans un terminal la commande de la boîte de dialogue : `cargo install liteparse --version =2.26.0 --locked`.
 
 ### Pourquoi l'installation du modèle a-t-elle échoué ?
 
@@ -228,15 +228,20 @@ Seulement pour installer deux éléments, une fois chacun, et seulement après v
 
 ### Est-il sûr de laisser OCRia-nano Desktop installer LiteParse ?
 
-Rien ne s'exécute avant votre clic sur **Installer** dans la boîte de dialogue ou dans le bandeau. L'application lance une seule commande fixe, affichée dans la boîte de dialogue : `cargo install liteparse --version =2.26.0 --locked`. Aucun shell n'intervient, et aucun texte que vous saisissez n'atteint la commande. `--version =2.26.0` choisit la version avec laquelle l'application est testée, et `--locked` impose à cargo les versions de dépendances publiées par LiteParse. La commande s'exécute avec vos propres droits d'utilisateur et installe `lit` pour votre compte uniquement. **Annuler** l'arrête, tout comme la fermeture de la fenêtre. La commande télécharge et conserve des fichiers aux endroits suivants :
+Rien ne s'exécute avant votre clic sur **Installer** dans la boîte de dialogue ou dans le bandeau. L'application lance une seule commande fixe, affichée dans la boîte de dialogue : `cargo install liteparse --version =2.26.0 --locked`. Aucun shell n'intervient, et aucun texte que vous saisissez n'atteint la commande. `--version =2.26.0` choisit la version avec laquelle l'application est testée, et `--locked` impose à cargo les versions de dépendances publiées par LiteParse. La commande s'exécute avec vos propres droits d'utilisateur et installe `lit` pour votre compte uniquement. **Annuler** l'arrête, tout comme la fermeture de la fenêtre. La commande s'exécute depuis votre dossier temporaire : le dossier d'où l'application a été lancée ne peut donc pas changer la chaîne d'outils Rust ni la configuration qu'elle utilise, et les couleurs de cargo sont désactivées pour que ses messages soient du texte simple. La commande télécharge et conserve des fichiers aux endroits suivants :
 
 | Quoi | Téléchargé depuis | Conservé dans, par défaut |
 |---|---|---|
 | LiteParse et ses dépendances Rust | crates.io | Le dossier `registry` de cargo ; `lit` lui-même va dans le dossier `bin` de cargo |
 | PDFium, la bibliothèque qui lit les PDF | github.com (versions publiées de `run-llama/pdfium-binaries`) | `~/.cache/pdfium-rs` sous Ubuntu, `%LOCALAPPDATA%\pdfium-rs` sous Windows |
 | Code source de Tesseract et de Leptonica, et fichiers de données d'OCR | github.com | `~/.tesseract-rs` sous Ubuntu, `%APPDATA%\tesseract-rs` sous Windows |
+| Fichiers produits pendant la compilation | rien n'est téléchargé | Un dossier `cargo-install…` dans votre dossier temporaire (`/tmp` sous Ubuntu, `%TEMP%` sous Windows), supprimé quand cargo se termine normalement |
 
-Les deux derniers téléchargements viennent des scripts de compilation de deux dépendances que LiteParse 2.26.0 verrouille (`liteparse-pdfium-sys` 1.19.0 et `tesseract-rs` 0.5.1). L'application n'a aucune prise sur eux. Si un pare-feu bloque crates.io ou github.com, autorisez les deux pour cette seule étape.
+Les deux derniers téléchargements viennent des scripts de compilation de deux dépendances que LiteParse 2.26.0 verrouille (`liteparse-pdfium-sys` 1.19.0 et `tesseract-rs` 0.5.1). L'application n'a aucune prise sur eux.
+
+Si un pare-feu bloque l'installation, autorisez ces hôtes pour cette seule étape : `index.crates.io` et `static.crates.io` (les crates), `github.com`, et les hôtes vers lesquels GitHub redirige ses téléchargements : `codeload.github.com` (archives de code source), `raw.githubusercontent.com` (fichiers de données) et `objects.githubusercontent.com` (fichiers de versions publiées, comme PDFium ; GitHub a aussi servi des fichiers de versions depuis `release-assets.githubusercontent.com`). Cette liste vient des adresses des scripts de compilation et de la façon dont GitHub les redirige. Elle n'a pas été relevée lors d'une vraie installation, et GitHub peut changer les hôtes vers lesquels il redirige. Si l'installation échoue encore sur un téléchargement, l'erreur affichée dans le bandeau nomme en général l'adresse qui a été bloquée.
+
+Cargo compile dans un dossier nommé `cargo-install…` de votre dossier temporaire et le supprime quand il se termine normalement. **Annuler** et la fermeture de la fenêtre tuent cargo en pleine compilation : il ne peut pas faire le ménage, le dossier peut donc rester, et vous pouvez le supprimer à la main.
 
 ### Que faire si Rust n'est pas installé sur mon ordinateur ?
 

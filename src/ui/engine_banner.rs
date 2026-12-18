@@ -30,14 +30,7 @@ pub fn show(ui: &mut Ui, lang: Lang, engine: &EngineStatus) -> Option<UiAction> 
                 ui.strong(t(lang, Msg::LitMissingTitle));
                 ui.label(t(lang, Msg::LitMissingBody));
                 ui.hyperlink(LITEPARSE_URL);
-                ui.horizontal(|ui| {
-                    if ui.button(t(lang, Msg::InstallLiteParse)).clicked() {
-                        action = Some(UiAction::InstallLiteParse);
-                    }
-                    if ui.button(t(lang, Msg::Retry)).clicked() {
-                        action = Some(UiAction::RecheckEngine);
-                    }
-                });
+                action = install_liteparse_or_retry(ui, lang);
             }
             EngineStatus::InstallingLiteParse { last_line } => {
                 ui.horizontal(|ui| {
@@ -70,9 +63,9 @@ pub fn show(ui: &mut Ui, lang: Lang, engine: &EngineStatus) -> Option<UiAction> 
             EngineStatus::NotLiteParse => {
                 ui.label(t(lang, Msg::LitNotLiteParse));
                 ui.hyperlink(LITEPARSE_URL);
-                if ui.button(t(lang, Msg::Retry)).clicked() {
-                    action = Some(UiAction::RecheckEngine);
-                }
+                // Installing LiteParse cures this too: the detection keeps the first LiteParse
+                // among the programs it finds, and cargo's `bin` folder is one of the places.
+                action = install_liteparse_or_retry(ui, lang);
             }
             EngineStatus::ModelMissing => {
                 ui.strong(t(lang, Msg::ModelMissingTitle));
@@ -98,6 +91,21 @@ pub fn show(ui: &mut Ui, lang: Lang, engine: &EngineStatus) -> Option<UiAction> 
                 action = install_button(ui, lang, Msg::Retry);
             }
             EngineStatus::Ready { .. } => {}
+        }
+    });
+    action
+}
+
+/// The two ways out of a banner whose cause installing LiteParse can cure: install it, or
+/// check again (the user may have fixed the cause meanwhile).
+fn install_liteparse_or_retry(ui: &mut Ui, lang: Lang) -> Option<UiAction> {
+    let mut action = None;
+    ui.horizontal(|ui| {
+        if ui.button(t(lang, Msg::InstallLiteParse)).clicked() {
+            action = Some(UiAction::InstallLiteParse);
+        }
+        if ui.button(t(lang, Msg::Retry)).clicked() {
+            action = Some(UiAction::RecheckEngine);
         }
     });
     action

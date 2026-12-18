@@ -67,7 +67,7 @@ The app first checks LiteParse and the model, which takes a moment; the screen r
 | Installing LiteParse… this can take several minutes | The app is running `cargo install` | Wait, or click **Cancel**. The last line that cargo printed appears under the title. |
 | LiteParse could not be installed | `cargo install` failed | Read the last lines of cargo's error in the banner, fix the cause, click **Retry**. |
 | Rust is required to install LiteParse | The `cargo` command was not found | Install Rust from [rustup.rs](https://rustup.rs), then click **Retry**. |
-| The `lit` found on this computer is not LiteParse | Every `lit` found is another program | Run `cargo install liteparse` and click **Retry**, or set the LiteParse path in **Settings**. |
+| The `lit` found on this computer is not LiteParse | Every `lit` found is another program | Click **Install LiteParse**, or run `cargo install liteparse` and click **Retry**, or set the LiteParse path in **Settings**. |
 | The OCRia-nano model is not installed | `lit` is fine, the model is not downloaded | Click **Install the OCRia-nano model**. |
 | The OCRia-nano model is incomplete | A previous download stopped halfway | Install the model again with the same button. |
 
@@ -80,11 +80,11 @@ When LiteParse is missing and you have not answered yet, a dialog titled **Insta
 - the command it will run, exactly as it is executed: `cargo install liteparse --version =2.26.0 --locked`;
 - that the command downloads components from crates.io and compiles them on this computer, which needs an internet connection and can take several minutes;
 - that it needs Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the Microsoft C++ Build Tools);
-- that LiteParse is installed for your user account only, in the `bin` folder of cargo.
+- where it puts things: LiteParse is installed for your user account only, its `lit` goes to the `bin` folder of cargo, the components it downloads are kept in cache folders of your user profile, the build also uses a temporary folder, and nothing else on the computer is changed.
 
-Nothing runs until you click **Install**. **Not now** and the Escape key close the dialog without installing; a click beside the dialog does nothing. Any of these answers is final: the dialog does not come back, and the banner keeps an **Install LiteParse** button for later. If you close the app without answering, nothing is saved and the dialog returns at the next launch. The dialog opens only when no `lit` is found at all. The banner for a `lit` that is not LiteParse has no install button.
+Nothing runs until you click **Install**. **Not now** and the Escape key close the dialog without installing; a click beside the dialog does nothing. Any of these answers is final: the dialog does not come back, and the banner keeps an **Install LiteParse** button for later. If you close the app without answering, nothing is saved and the dialog returns at the next launch. The dialog opens only when no `lit` is found at all. The banner for a `lit` that is not LiteParse has the **Install LiteParse** button too, but no question comes first: your click is the answer.
 
-After you click **Install**, the banner reads "Installing LiteParse… this can take several minutes", with a spinner and the last line that cargo printed. **Cancel** kills cargo together with every process it started, then the app checks again. Closing the window stops the installation too. When cargo succeeds, the app checks again and finds `lit` in cargo's `bin` folder. The model banner usually follows, because the model has its own button. If cargo fails, the banner shows its last lines, in English, with **Retry**.
+After you click **Install**, the banner reads "Installing LiteParse… this can take several minutes", with a spinner and the last line that cargo printed. **Cancel** kills cargo together with every process it started, then the app checks again. Cargo cannot tidy up after being killed; see "Is it safe to let OCRia-nano Desktop install LiteParse?" below. Closing the window stops the installation too. When cargo succeeds, the app checks again and finds `lit` in cargo's `bin` folder. The model banner usually follows, because the model has its own button. If cargo fails, the banner shows its last lines, in English, with **Retry**.
 
 ### What is in the guided tour?
 
@@ -192,7 +192,7 @@ The app looked for `lit` in three places, in this order: the file set in **Setti
 
 ### Why does the app say `lit` is not LiteParse?
 
-None of the `lit` programs the app found printed "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. This banner has no install button: run `cargo install liteparse` in a terminal, then click **Retry**. The app tries every `lit` in the order given above and keeps the first that is LiteParse, so the LLVM `lit` that comes first on your `PATH` does not matter once LiteParse is in `~/.cargo/bin`. To use a `lit` kept elsewhere, choose **Browse…** next to **LiteParse executable** in **Settings**.
+None of the `lit` programs the app found printed "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**. The app tries every `lit` in the order given above and keeps the first that is LiteParse, so the LLVM `lit` that comes first on your `PATH` does not matter once LiteParse is in `~/.cargo/bin`. To use a `lit` kept elsewhere, choose **Browse…** next to **LiteParse executable** in **Settings**.
 
 ### Why does the app say the model is not installed or incomplete?
 
@@ -200,7 +200,7 @@ The app runs `lit models list` and requires a line starting with `ocria-nano@` t
 
 ### Why did the LiteParse installation fail?
 
-The banner "LiteParse could not be installed" shows the last lines of cargo's error output, in English. Possible causes are a network or firewall that blocks crates.io or github.com, and a missing CMake or C++ compiler. Fix the cause, then click **Retry**. To read the full output, run the command from the dialog in a terminal: `cargo install liteparse --version =2.26.0 --locked`.
+The banner "LiteParse could not be installed" shows the last lines of cargo's error output, in English. Possible causes are a network or firewall that blocks one of the hosts listed under "Is it safe to let OCRia-nano Desktop install LiteParse?", and a missing CMake or C++ compiler. Fix the cause, then click **Retry**. To read the full output, run the command from the dialog in a terminal: `cargo install liteparse --version =2.26.0 --locked`.
 
 ### Why did the model installation fail?
 
@@ -228,15 +228,20 @@ Only to install two things, once each, and only after your click: LiteParse (`ca
 
 ### Is it safe to let OCRia-nano Desktop install LiteParse?
 
-Nothing runs before you click **Install** in the dialog or the banner. The app starts one fixed command, shown in the dialog: `cargo install liteparse --version =2.26.0 --locked`. No shell is involved, and no text you type reaches the command. `--version =2.26.0` selects the version the app is tested with, and `--locked` makes cargo use the dependency versions that LiteParse published. The command runs with your own user rights and installs `lit` for your account only. **Cancel** stops it, and so does closing the window. The command downloads and keeps files in these places:
+Nothing runs before you click **Install** in the dialog or the banner. The app starts one fixed command, shown in the dialog: `cargo install liteparse --version =2.26.0 --locked`. No shell is involved, and no text you type reaches the command. `--version =2.26.0` selects the version the app is tested with, and `--locked` makes cargo use the dependency versions that LiteParse published. The command runs with your own user rights and installs `lit` for your account only. **Cancel** stops it, and so does closing the window. The command runs from your temporary folder, so the folder the app was started from cannot change the Rust toolchain or the configuration it uses, and cargo's colours are turned off so that its messages are plain text. The command downloads and keeps files in these places:
 
 | What | Downloaded from | Kept in, by default |
 |---|---|---|
 | LiteParse and its Rust dependencies | crates.io | The `registry` folder of cargo; `lit` itself goes to cargo's `bin` folder |
 | PDFium, the library that reads PDFs | github.com (releases of `run-llama/pdfium-binaries`) | `~/.cache/pdfium-rs` on Ubuntu, `%LOCALAPPDATA%\pdfium-rs` on Windows |
 | Source code of Tesseract and Leptonica, and OCR data files | github.com | `~/.tesseract-rs` on Ubuntu, `%APPDATA%\tesseract-rs` on Windows |
+| Files made while compiling | nothing is downloaded | A `cargo-install…` folder in your temporary folder (`/tmp` on Ubuntu, `%TEMP%` on Windows), deleted when cargo ends normally |
 
-The last two downloads come from the build scripts of two dependencies that LiteParse 2.26.0 locks (`liteparse-pdfium-sys` 1.19.0 and `tesseract-rs` 0.5.1). The app does not control them. If a firewall blocks crates.io or github.com, allow both for this one step.
+The last two downloads come from the build scripts of two dependencies that LiteParse 2.26.0 locks (`liteparse-pdfium-sys` 1.19.0 and `tesseract-rs` 0.5.1). The app does not control them.
+
+If a firewall blocks the installation, allow these hosts for this one step: `index.crates.io` and `static.crates.io` (the crates), `github.com`, and the hosts to which GitHub redirects its downloads: `codeload.github.com` (source archives), `raw.githubusercontent.com` (data files) and `objects.githubusercontent.com` (release files such as PDFium; GitHub has also served release files from `release-assets.githubusercontent.com`). This list comes from the addresses in the build scripts and from the way GitHub redirects them. It was not captured from a real installation, and GitHub can change the hosts it redirects to. If the installation still fails on a download, the error in the banner usually names the address that was blocked.
+
+Cargo compiles in a folder named `cargo-install…` in your temporary folder and deletes it when it ends normally. **Cancel** and closing the window kill cargo in the middle of the build, so it cannot clean up: the folder may stay behind, and you can delete it by hand.
 
 ### What if I have no Rust on my computer?
 

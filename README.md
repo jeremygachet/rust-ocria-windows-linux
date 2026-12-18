@@ -74,7 +74,7 @@ No. Conversions run on your computer through `lit`, always with `--ocr-backend o
 
 ### Is it safe to let OCRia-nano Desktop install LiteParse?
 
-Nothing runs before you click **Install** in the dialog or the banner. The app starts one fixed command, shown in the dialog: `cargo install liteparse --version =2.26.0 --locked`. No shell is involved, and no text you type reaches the command. It installs `lit` for your user account only, in cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows). The build also keeps downloaded components in cache folders under your user profile. A **Cancel** button stops the installation, and so does closing the window. The [user guide](docs/user-guide.en.md) lists what is downloaded.
+Nothing runs before you click **Install** in the dialog or the banner. The app starts one fixed command, shown in the dialog: `cargo install liteparse --version =2.26.0 --locked`. No shell is involved, and no text you type reaches the command. It installs `lit` for your user account only, in cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows). The build also keeps downloaded components in cache folders under your user profile and works in a temporary folder. A **Cancel** button stops the installation, and so does closing the window; cargo is then killed before it can delete its temporary `cargo-install…` folder, which you can remove by hand. The [user guide](docs/user-guide.en.md) lists what is downloaded and the hosts to allow if a firewall blocks the installation.
 
 ### What if I have no Rust on my computer?
 

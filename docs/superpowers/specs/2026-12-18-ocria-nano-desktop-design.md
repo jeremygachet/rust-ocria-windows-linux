@@ -108,7 +108,13 @@ starts when the user clicks (§7.8).
     OCR data, built with CMake and a C++ compiler. Both cache in the user's
     folders (`~/.cache/pdfium-rs`, `~/.tesseract-rs`; `%LOCALAPPDATA%\pdfium-rs`,
     `%APPDATA%\tesseract-rs` on Windows). Read from those build scripts, not
-    observed in a build.
+    observed in a build. The crates come from `index.crates.io` and
+    `static.crates.io`; GitHub redirects the archive, raw and release URLs of
+    those scripts to `codeload.github.com`, `raw.githubusercontent.com` and
+    `objects.githubusercontent.com` (also `release-assets.githubusercontent.com`),
+    which the user guide lists for firewalls (not observed either).
+    `cargo install` builds in a temporary `cargo-install*` folder that it
+    removes only on a normal exit, so a cancelled install can leave it behind.
 - OCRia-nano model weights are licensed separately from LiteParse
   (Open RAIL-M-based, commercial threshold reported around $2M). The app does
   not ship the weights; `lit` downloads them. The README states this.
@@ -166,7 +172,8 @@ starts when the user clicks (§7.8).
   "Install LiteParse" (§6d), next to "Retry" (check again). If `cargo` is
   missing, the message says that Rust is required, links to rustup.rs and
   offers "Retry". If the `lit` found is not LiteParse, the message links to
-  the LiteParse README and offers "Retry", with no install button.
+  the LiteParse README and offers "Install LiteParse" next to "Retry":
+  installing cures it, because the detection keeps the first LiteParse found.
 - **First launch without `lit`**: a modal dialog asks "Install LiteParse?"
   before anything runs (§6d).
 - **While LiteParse installs**: the message reads "Installing LiteParse…
@@ -257,11 +264,13 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
 - **When the question appears.** After an engine check finds no `lit` at all,
   provided `liteparse_install_asked` is false and the demo tour is not open
   (the question waits for the tour to end). It does not appear when LiteParse
-  is found, nor when the `lit` found is not LiteParse.
+  is found, nor when the `lit` found is not LiteParse (that banner has the
+  "Install LiteParse" button, and the click is the answer).
 - **The dialog.** A modal titled "Install LiteParse?". It shows the exact
   command, what the command needs (an internet connection and crates.io,
   several minutes, Rust with `cargo`, CMake and a C++ compiler, the Microsoft
-  C++ Build Tools on Windows) and two buttons, "Install" and "Not now". Escape
+  C++ Build Tools on Windows), where it writes (the `bin` folder of cargo, cache
+  folders of the user profile, a temporary folder) and two buttons, "Install" and "Not now". Escape
   is "Not now"; a click beside the dialog decides nothing.
 - **The answer is stored once.** Either button sets `liteparse_install_asked`
   and saves the settings. Closing the app without answering stores nothing, so
@@ -272,6 +281,9 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
   dialog from the same function that builds the arguments. No shell is
   involved and no text typed by the user reaches it. The version is pinned to
   the one the flags of §3 were checked against; raising it needs a new check.
+  It runs from the temp folder (`cargo` and `rustup` read
+  `.cargo/config.toml` and `rust-toolchain.toml` upwards from the working
+  directory) with `CARGO_TERM_COLOR=never`.
   `cargo` is looked for on the `PATH`, then in `CARGO_HOME/bin`, then in
   `~/.cargo/bin`.
 - **Run and end.** The command runs as a child process through the same
@@ -279,7 +291,9 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
   The result is success, cancelled, `cargo` missing or failed (the last 20
   stderr lines, or the exit code). On success and on cancellation the app
   checks the engine again; detection also searches the `bin` folders of cargo,
-  so the new `lit` is found without a restart or a changed `PATH`.
+  so the new `lit` is found without a restart or a changed `PATH`. Cancelling
+  kills the process group, so cargo cannot remove its temporary build folder;
+  the user guide says so.
 - **The model keeps its own button.** LiteParse installation does not start
   the model download.
 

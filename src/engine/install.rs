@@ -49,9 +49,17 @@ pub fn install_command_line() -> String {
 }
 
 /// The command that installs LiteParse with the `cargo` at `cargo`.
+///
+/// It runs from the temp folder: `cargo` and the `rustup` proxy read `.cargo/config.toml` and
+/// `rust-toolchain.toml` from the working directory upwards, so an app started from inside
+/// another Rust project would otherwise install with that project's toolchain or configuration.
+/// Colour is off, because the progress line and the error tail are shown as plain text.
 pub fn install_command(cargo: &Path) -> Command {
     let mut command = Command::new(cargo);
-    command.args(install_args());
+    command
+        .args(install_args())
+        .current_dir(std::env::temp_dir())
+        .env("CARGO_TERM_COLOR", "never");
     command
 }
 
@@ -88,6 +96,8 @@ pub fn install_liteparse(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use super::*;
 
     #[test]
@@ -111,6 +121,31 @@ mod tests {
             ["install", "liteparse", "--version", "=2.26.0", "--locked"]
         );
         assert_eq!(LITEPARSE_VERSION, "2.26.0");
+    }
+
+    #[test]
+    fn cargo_runs_from_the_temp_folder_so_that_no_project_file_applies() {
+        // `cargo` and the `rustup` proxy read `.cargo/config.toml` and `rust-toolchain.toml` from
+        // the working directory upwards: the folder the app was started from must not matter.
+        let command = install_command(Path::new("cargo"));
+
+        assert_eq!(
+            command.get_current_dir(),
+            Some(std::env::temp_dir().as_path())
+        );
+    }
+
+    #[test]
+    fn cargo_prints_no_colour_codes_into_the_progress_line_and_the_error_tail() {
+        let command = install_command(Path::new("cargo"));
+
+        let colour = command
+            .get_envs()
+            .find(|(name, _)| *name == "CARGO_TERM_COLOR");
+        assert_eq!(
+            colour,
+            Some((OsStr::new("CARGO_TERM_COLOR"), Some(OsStr::new("never"))))
+        );
     }
 
     #[test]

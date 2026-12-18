@@ -601,6 +601,22 @@ fn missing_lit_banner_offers_to_install_liteparse() {
 }
 
 #[test]
+fn a_lit_that_is_not_liteparse_gets_the_install_button_but_no_first_launch_question() {
+    // Installing LiteParse puts a `lit` in cargo's folder, and the first LiteParse that is
+    // found wins: this banner needs the same way out as the one for a missing `lit`.
+    let mut m = model(EngineStatus::NotLiteParse, Lang::En);
+    m.settings.liteparse_install_asked = false;
+    let mut h = harness(m);
+    h.run();
+    assert!(h.query_by_label(DIALOG_TITLE).is_none());
+    assert!(h.query_by_label("Retry").is_some());
+    h.get_by_label("Install LiteParse").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::InstallLiteParse));
+    assert!(!actions_of(&h).contains(&UiAction::RecheckEngine));
+}
+
+#[test]
 fn installing_liteparse_banner_shows_the_last_line_and_a_cancel_button() {
     let mut h = harness(model(
         EngineStatus::InstallingLiteParse {
@@ -664,6 +680,10 @@ fn the_new_banners_are_translated() {
     for (engine, texts) in [
         (
             EngineStatus::LitMissing,
+            &["Installer LiteParse", "Réessayer"][..],
+        ),
+        (
+            EngineStatus::NotLiteParse,
             &["Installer LiteParse", "Réessayer"][..],
         ),
         (
