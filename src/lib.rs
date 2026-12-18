@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app_state;
 pub mod engine;
 pub mod format;
 pub mod i18n;
