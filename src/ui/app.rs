@@ -8,40 +8,25 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use egui::Ui;
 
 use super::{UiAction, UiModel, show};
 use crate::app_state::EngineStatus;
 use crate::engine::lit::LitConverter;
-use crate::engine::setup::{
-    LitStatus, ModelStatus, PullError, model_status, probe_lit, pull_model, resolve_lit,
-};
+use crate::engine::setup::{LitStatus, ModelStatus, PullError, detect_engine, pull_model};
 use crate::engine::{CancelToken, ConversionError, ConversionRequest, Converter};
 use crate::queue::{JobEvent, Queue};
 use crate::settings::Settings;
 use crate::tour::{Tour, TourEvent, TourOutcome};
 
-/// Finds `lit`, checks that it is LiteParse and asks it which models are installed.
-///
-/// Blocking (it runs `lit` up to twice): call it from a worker thread.
-pub fn detect_engine(configured: Option<&Path>) -> (LitStatus, ModelStatus) {
-    let Some(program) = resolve_lit(configured) else {
-        return (LitStatus::NotFound, ModelStatus::Missing);
-    };
-    match probe_lit(&program) {
-        found @ LitStatus::Found { .. } => {
-            let model = model_status(&program);
-            (found, model)
-        }
-        other => (other, ModelStatus::Missing),
-    }
-}
+/// How long the notice about refused files stays on screen.
+const NOTICE_DURATION: Duration = Duration::from_secs(6);
 
 /// An answer from a background thread.
 enum Background {
-    /// `detect_engine` finished; `check` numbers the request so that outdated answers are dropped.
+    /// [`detect_engine`] finished; `check` numbers the request so that outdated answers are dropped.
     EngineChecked {
         check: u64,
         lit: LitStatus,
@@ -124,6 +109,8 @@ pub struct OcriaApp {
     checked_lit_path: Option<PathBuf>,
     pull: Option<ModelPull>,
     dialog_open: bool,
+    /// When the notice about refused files goes away; `None` while there is no such notice.
+    notice_expires: Option<Instant>,
 }
 
 impl OcriaApp {
@@ -163,6 +150,7 @@ impl OcriaApp {
             checked_lit_path: None,
             pull: None,
             dialog_open: false,
+            notice_expires: None,
         };
         app.check_engine();
         app
@@ -181,6 +169,10 @@ impl OcriaApp {
     /// Runs one frame: takes in what the background threads reported, draws, applies the actions.
     pub fn update(&mut self, ui: &mut Ui) {
         self.receive();
+        if let Some(left) = self.expire_notice(Instant::now()) {
+            // Nothing else wakes an idle window up to take the notice away.
+            ui.ctx().request_repaint_after(left);
+        }
         let actions = show(ui, &mut self.model);
         if !actions.is_empty() {
             // The effects of an action appear in the next frame, so make sure there is one.
@@ -286,6 +278,26 @@ impl OcriaApp {
         for (id, spec) in self.model.state.add_files(paths, &self.model.settings) {
             self.queue.submit(id, spec);
         }
+        self.notice_expires = self
+            .model
+            .state
+            .notice
+            .map(|_| Instant::now() + NOTICE_DURATION);
+    }
+
+    /// Removes the notice about refused files once it was shown long enough.
+    ///
+    /// Returns how long it still has to stay, `None` when there is no notice.
+    fn expire_notice(&mut self, now: Instant) -> Option<Duration> {
+        let expires = self.notice_expires?;
+        match expires.checked_duration_since(now) {
+            Some(left) if !left.is_zero() => Some(left),
+            _ => {
+                self.model.state.notice = None;
+                self.notice_expires = None;
+                None
+            }
+        }
     }
 
     /// Starts detecting `lit` and the model on a worker thread.
@@ -296,10 +308,16 @@ impl OcriaApp {
         let check = self.engine_check;
         let configured = self.model.settings.lit_path.clone();
         let mailbox = self.mailbox.clone();
-        spawn("engine-check", move || {
+        let started = spawn("engine-check", move || {
             let (lit, model) = detect_engine(configured.as_deref());
             mailbox.send(Background::EngineChecked { check, lit, model });
         });
+        if started.is_none() {
+            // Nothing could be detected: the banner offers the retry instead of "Checking…" forever.
+            self.model
+                .state
+                .set_engine(LitStatus::NotFound, ModelStatus::Missing);
+        }
     }
 
     /// Starts `lit models pull ocria-nano` on a worker thread.
@@ -425,5 +443,146 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Option<JoinHandle<
             log::error!("cannot start the {name} thread: {error}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An app whose own engine check can no longer answer: the tests send the answers themselves.
+    fn app_without_engine_check() -> OcriaApp {
+        let mut app = OcriaApp::with_settings(egui::Context::default(), Settings::default(), None);
+        // `with_settings` started check number 1. Renumber, so that its answer is outdated.
+        app.engine_check = 10;
+        app.model.state.engine = EngineStatus::Checking;
+        app
+    }
+
+    fn lit_found() -> LitStatus {
+        LitStatus::Found {
+            program: PathBuf::from("/usr/bin/lit"),
+            version: "2.26.0".into(),
+        }
+    }
+
+    fn model_installed() -> ModelStatus {
+        ModelStatus::Installed {
+            version: "1.5.2".into(),
+        }
+    }
+
+    /// An app with a ready engine that has a text file to refuse.
+    fn app_with_a_refused_file() -> (OcriaApp, tempfile::TempDir) {
+        let mut app = app_without_engine_check();
+        app.model.state.engine = EngineStatus::Ready {
+            version: "2.26.0".into(),
+        };
+        let dir = tempfile::tempdir().expect("tempdir");
+        let note = dir.path().join("note.txt");
+        std::fs::write(&note, "not a PDF").expect("write the file");
+        app.add_files(&[note]);
+        (app, dir)
+    }
+
+    #[test]
+    fn the_ignored_notice_stays_for_a_while() {
+        let before = Instant::now();
+        let (mut app, _dir) = app_with_a_refused_file();
+        assert!(app.model.state.notice.is_some());
+
+        let almost_over = before + NOTICE_DURATION - Duration::from_millis(1);
+        let left = app.expire_notice(almost_over);
+
+        assert!(app.model.state.notice.is_some());
+        assert!(left.is_some_and(|left| left <= NOTICE_DURATION), "{left:?}");
+    }
+
+    #[test]
+    fn the_ignored_notice_goes_away_when_its_time_is_up() {
+        let (mut app, _dir) = app_with_a_refused_file();
+
+        let left = app.expire_notice(Instant::now() + NOTICE_DURATION);
+
+        assert_eq!(app.model.state.notice, None);
+        assert_eq!(left, None);
+    }
+
+    #[test]
+    fn a_clean_drop_removes_the_notice_and_its_timer() {
+        let (mut app, dir) = app_with_a_refused_file();
+        let pdf = dir.path().join("a.pdf");
+        std::fs::write(&pdf, "%PDF-1.4").expect("write the file");
+
+        app.add_files(&[pdf]);
+
+        assert_eq!(app.model.state.notice, None);
+        assert_eq!(app.expire_notice(Instant::now()), None);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_new_app_starts_by_checking_the_engine() {
+        // The harness of the integration tests draws a frame on creation, which may already take
+        // in the answer of a fast check: this is the only place where the first state is certain.
+        let app = OcriaApp::with_settings(egui::Context::default(), Settings::default(), None);
+
+        assert_eq!(app.model.state.engine, EngineStatus::Checking);
+        assert_eq!(app.engine_check, 1);
+    }
+
+    #[test]
+    fn the_latest_engine_answer_is_applied() {
+        let mut app = app_without_engine_check();
+        app.mailbox.send(Background::EngineChecked {
+            check: 10,
+            lit: lit_found(),
+            model: model_installed(),
+        });
+
+        app.receive();
+
+        assert_eq!(
+            app.model.state.engine,
+            EngineStatus::Ready {
+                version: "2.26.0".into()
+            }
+        );
+        assert_eq!(app.lit_program.get(), Some(PathBuf::from("/usr/bin/lit")));
+    }
+
+    #[test]
+    fn an_outdated_engine_answer_is_dropped() {
+        let mut app = app_without_engine_check();
+        app.mailbox.send(Background::EngineChecked {
+            check: 9,
+            lit: lit_found(),
+            model: model_installed(),
+        });
+
+        app.receive();
+
+        assert_eq!(app.model.state.engine, EngineStatus::Checking);
+        assert_eq!(app.lit_program.get(), None);
+    }
+
+    #[test]
+    fn starting_the_download_outdates_a_running_engine_check() {
+        let mut app = app_without_engine_check();
+        let program = PathBuf::from("/nonexistent/lit");
+        app.lit_program.set(Some(program.clone()));
+        app.install_model();
+        // The answer of the check that was running when the download started.
+        app.mailbox.send(Background::EngineChecked {
+            check: 10,
+            lit: lit_found(),
+            model: model_installed(),
+        });
+
+        app.receive();
+
+        assert!(!app.model.state.can_convert());
+        assert_eq!(app.lit_program.get(), Some(program));
+        app.shutdown();
     }
 }

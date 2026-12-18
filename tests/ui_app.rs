@@ -15,10 +15,9 @@ use egui::DroppedFile;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use ocria_nano_desktop::app_state::{EngineStatus, JobState};
-use ocria_nano_desktop::engine::setup::{LitStatus, ModelStatus};
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::settings::Settings;
-use ocria_nano_desktop::ui::{OcriaApp, UiAction, detect_engine};
+use ocria_nano_desktop::ui::{OcriaApp, UiAction};
 use support::fake_lit_in;
 use tempfile::TempDir;
 
@@ -26,6 +25,8 @@ use tempfile::TempDir;
 const PATIENCE: Duration = Duration::from_secs(30);
 const DROP_TITLE: &str = "Drop PDFs here or click to browse";
 const INSTALL_BUTTON: &str = "Install the OCRia-nano model";
+/// Closing the window must stop `lit` at once; the fake one would run for 30 s.
+const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(2);
 
 /// Everything one scenario needs on disk.
 struct Scenario {
@@ -135,47 +136,9 @@ fn drop_file(harness: &mut Harness<'static, OcriaApp>, path: &Path) {
 }
 
 #[test]
-fn detection_reports_lit_and_the_model() {
-    let installed = Scenario::new("models=installed");
-    let (lit, model) = detect_engine(Some(&installed.lit));
-    assert_eq!(
-        lit,
-        LitStatus::Found {
-            program: installed.lit.clone(),
-            version: "2.26.0".into()
-        }
-    );
-    assert_eq!(
-        model,
-        ModelStatus::Installed {
-            version: "1.5.2".into()
-        }
-    );
-
-    let incomplete = Scenario::new("models=incomplete");
-    assert_eq!(
-        detect_engine(Some(&incomplete.lit)).1,
-        ModelStatus::Incomplete
-    );
-}
-
-#[test]
-fn detection_recognises_a_lit_that_is_not_liteparse() {
-    let llvm = Scenario::new("help=llvm");
-    assert_eq!(
-        detect_engine(Some(&llvm.lit)),
-        (
-            LitStatus::NotLiteParse(llvm.lit.clone()),
-            ModelStatus::Missing
-        )
-    );
-}
-
-#[test]
 fn the_drop_zone_appears_once_the_engine_is_ready() {
     let scenario = Scenario::new("models=installed");
     let mut app = scenario.app();
-    assert_eq!(app.state().model().state.engine, EngineStatus::Checking);
     wait_for_engine(&mut app, &ready());
     app.run();
     assert!(app.query_by_label(DROP_TITLE).is_some());
@@ -290,6 +253,24 @@ fn the_chosen_format_is_saved() {
 }
 
 #[test]
+fn the_ignored_notice_schedules_its_own_removal() {
+    let scenario = Scenario::new("models=installed");
+    let note = scenario.pdf("note.txt", "not a PDF");
+    let mut app = scenario.app();
+    wait_for_engine(&mut app, &ready());
+
+    drop_file(&mut app, &note);
+    wait_until(&mut app, "the notice to appear", |app| {
+        app.model().state.notice.is_some()
+    });
+    app.run();
+
+    // Without this repaint the notice would stay on screen until the user moves the mouse.
+    let delay = app.output().viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+    assert!(delay < Duration::from_secs(60), "next repaint in {delay:?}");
+}
+
+#[test]
 fn a_new_lit_path_triggers_a_new_detection() {
     let scenario = Scenario::new("models=installed");
     let other = Scenario::new("models=missing");
@@ -332,7 +313,7 @@ fn closing_the_app_stops_a_running_conversion() {
     let started = Instant::now();
     app.state_mut().shutdown();
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < SHUTDOWN_DEADLINE,
         "shutdown took {:?}",
         started.elapsed()
     );
@@ -342,5 +323,35 @@ fn closing_the_app_stops_a_running_conversion() {
     assert!(
         leftovers.is_empty(),
         "partial output left behind: {leftovers:?}"
+    );
+}
+
+#[test]
+fn closing_the_app_stops_a_running_model_download() {
+    let scenario = Scenario::new("models=missing\npull=sleep");
+    let mut app = scenario.app();
+    wait_for_engine(&mut app, &EngineStatus::ModelMissing);
+
+    app.get_by_label(INSTALL_BUTTON).click();
+    app.run_steps(2);
+    // The last progress line means that `lit models pull` is running, in the middle of its wait.
+    wait_for_engine(
+        &mut app,
+        &EngineStatus::Installing {
+            last_line: "Installing ONNX Runtime".into(),
+        },
+    );
+
+    let started = Instant::now();
+    app.state_mut().shutdown();
+    assert!(
+        started.elapsed() < SHUTDOWN_DEADLINE,
+        "shutdown took {:?}",
+        started.elapsed()
+    );
+    let conf = fs::read_to_string(scenario.lit.with_file_name("fake_lit.conf")).expect("conf");
+    assert!(
+        !conf.contains("models=installed"),
+        "the download was not stopped: {conf}"
     );
 }

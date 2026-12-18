@@ -308,12 +308,18 @@ fn ignored_notice_is_shown_below_the_drop_zone() {
 }
 
 #[test]
-fn clicking_the_drop_zone_asks_to_browse() {
-    let mut h = harness(model(ready(), Lang::En));
-    h.run();
-    h.get_by_label(DROP_TITLE_EN).click();
-    h.run();
-    assert!(h.state().1.contains(&UiAction::BrowseFiles));
+fn clicking_any_part_of_the_drop_zone_asks_to_browse() {
+    // The arrow, the title and the hint are drawn on top of the zone: none may swallow the click.
+    for label in ["⬆", DROP_TITLE_EN, "up to 10 files at once"] {
+        let mut h = harness(model(ready(), Lang::En));
+        h.run();
+        h.get_by_label(label).click();
+        h.run();
+        assert!(
+            h.state().1.contains(&UiAction::BrowseFiles),
+            "clicking {label:?} did not ask to browse"
+        );
+    }
 }
 
 #[test]

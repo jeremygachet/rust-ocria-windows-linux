@@ -21,7 +21,7 @@ use crate::i18n::{Lang, Msg, ignored_summary, t};
 use crate::settings::Settings;
 use crate::tour::{Tour, TourEvent, TourStep};
 
-pub use app::{OcriaApp, detect_engine};
+pub use app::OcriaApp;
 
 const SECTION_SPACING: f32 = 10.0;
 const ITEM_SPACING: f32 = 12.0;

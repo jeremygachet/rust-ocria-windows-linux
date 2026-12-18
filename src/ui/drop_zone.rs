@@ -67,7 +67,8 @@ pub fn show(
     let mut content = ui.new_child(UiBuilder::new().max_rect(rect.shrink(8.0)));
     content.vertical_centered(|ui| {
         ui.add_space(14.0);
-        ui.label(RichText::new("⬆").size(26.0).color(accent));
+        // Like the texts below: a selectable label would take the click and the hover.
+        ui.add(Label::new(RichText::new("⬆").size(26.0).color(accent)).selectable(false));
         ui.add(Label::new(RichText::new(t(lang, Msg::DropTitle)).size(16.0)).selectable(false));
         ui.add(
             Label::new(RichText::new(up_to_files(lang, max_files)).weak().small())
@@ -104,7 +105,55 @@ fn rounded_rect_path(rect: Rect, radius: f32) -> Vec<Pos2> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use egui::Color32;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
     use super::*;
+
+    /// Draws the zone for a few frames, with the pointer on the arrow when `pointer_on_arrow`,
+    /// and tells whether the hover fill was painted in the last frame.
+    fn hover_fill_painted(hovering: bool, pointer_on_arrow: bool) -> bool {
+        let fill = Cell::new(Color32::TRANSPARENT);
+        let mut harness = Harness::builder()
+            .with_size(vec2(400.0, 200.0))
+            .build_ui(|ui| {
+                fill.set(
+                    ui.visuals()
+                        .selection
+                        .bg_fill
+                        .gamma_multiply(HOVER_FILL_STRENGTH),
+                );
+                show(ui, Lang::En, 10, hovering, true);
+            });
+        harness.run();
+        if pointer_on_arrow {
+            harness.get_by_label("⬆").hover();
+        }
+        harness.run_steps(3);
+        harness
+            .output()
+            .shapes
+            .iter()
+            .any(|clipped| matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == fill.get()))
+    }
+
+    #[test]
+    fn files_hovering_over_the_window_highlight_the_zone() {
+        assert!(hover_fill_painted(true, false));
+    }
+
+    #[test]
+    fn the_zone_is_plain_when_nothing_hovers_it() {
+        assert!(!hover_fill_painted(false, false));
+    }
+
+    #[test]
+    fn the_pointer_on_the_arrow_highlights_the_zone_like_anywhere_else() {
+        assert!(hover_fill_painted(false, true));
+    }
 
     #[test]
     fn outline_is_closed_and_stays_inside_the_rect() {

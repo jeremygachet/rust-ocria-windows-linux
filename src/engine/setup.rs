@@ -156,6 +156,22 @@ pub fn pull_model(
     Err(PullError { message })
 }
 
+/// Finds `lit`, checks that it is LiteParse and asks it which models are installed.
+///
+/// Blocking (it runs `lit` up to twice): call it from a worker thread.
+pub fn detect_engine(configured: Option<&Path>) -> (LitStatus, ModelStatus) {
+    let Some(program) = resolve_lit(configured) else {
+        return (LitStatus::NotFound, ModelStatus::Missing);
+    };
+    match probe_lit(&program) {
+        found @ LitStatus::Found { .. } => {
+            let model = model_status(&program);
+            (found, model)
+        }
+        other => (other, ModelStatus::Missing),
+    }
+}
+
 fn lit_command(program: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(program);
     command.args(args);

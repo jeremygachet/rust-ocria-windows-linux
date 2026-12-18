@@ -3,7 +3,8 @@
 //!
 //! Behaviour is scripted by an optional `fake_lit.conf` next to the executable
 //! (`key=value` lines): `help=llvm`, `models=installed|incomplete|missing`,
-//! `pull=fail`. `lit parse` reacts to the (trimmed) content of its input file:
+//! `pull=fail|sleep` (`sleep` prints the progress, then waits as long as a `SLEEP` input does
+//! before installing the model). `lit parse` reacts to the (trimmed) content of its input file:
 //! `FAIL`, `SLEEP`, `NOOUT`, anything else succeeds.
 
 use std::env;
@@ -20,7 +21,7 @@ const LLVM_HELP: &str = "lit - LLVM Integrated Tester";
 const MODEL_LINE: &str = "ocria-nano@1.5.2  55.0 MB  /models";
 const NO_MODEL: &str = "No model packages installed (try `lit models pull ocria-nano`).";
 
-/// How long `lit parse` pretends to work on a `SLEEP` input.
+/// How long `lit parse` pretends to work on a `SLEEP` input, and `lit models pull` with `pull=sleep`.
 const SLEEP_SECONDS: u64 = 30;
 
 fn main() -> ExitCode {
@@ -107,9 +108,13 @@ fn models_pull() -> io::Result<u8> {
     ] {
         writeln!(stderr, "{step}")?;
     }
-    if conf_value("pull")?.as_deref() == Some("fail") {
-        writeln!(stderr, "error: network unreachable")?;
-        return Ok(1);
+    match conf_value("pull")?.as_deref() {
+        Some("fail") => {
+            writeln!(stderr, "error: network unreachable")?;
+            return Ok(1);
+        }
+        Some("sleep") => thread::sleep(Duration::from_secs(SLEEP_SECONDS)),
+        _ => {}
     }
     // The model is now installed: remember it for the next `models list`.
     let mut conf = read_conf()?;
