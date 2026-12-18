@@ -1,7 +1,7 @@
 # OCRia-nano Desktop — Design
 
 Date: 2026-12-18
-Status: draft, awaiting approval (builder check done)
+Status: approved scope, plan in docs/superpowers/plans/2026-12-18-ocria-nano-desktop.md
 
 ## 1. Intent
 
@@ -275,8 +275,9 @@ Key seams:
 - `trait Converter: Send + Sync { fn convert(&self, req: &ConversionRequest, cancel: &CancelToken) -> Result<(), ConversionError>; }`
   The queue only knows this trait. Tests use a fake converter (configurable
   delay/result, records concurrency); production uses `LitConverter`.
-- `fn build_args(req: &ConversionRequest, s: &Settings) -> Vec<OsString>` is
-  pure and unit-tested; `LitConverter` only spawns and waits.
+- `fn build_args(req: &ConversionRequest) -> Vec<OsString>` is pure and
+  unit-tested (the request already carries the job's snapshotted settings);
+  `LitConverter` only spawns and waits.
 - The queue runs on background threads and reports `JobEvent`s
   (`Started`, `Succeeded{output}`, `Failed{message}`) through a channel;
   the UI drains the channel each frame and calls `ctx.request_repaint()`
@@ -307,8 +308,8 @@ folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
   flag, simulated rows by elapsed time) and locale detection are unit-tested.
   Translation completeness is guaranteed by the exhaustive `match`.
 - **UI:** `egui_kittest` smoke test that the main screen renders the drop
-  zone, dropdown, destination and settings button, and that the settings
-  panel opens.
+  zone, dropdown, destination and menu button, and that the menu opens the
+  settings panel, the help window and the tour.
 - **CI (GitHub Actions):** matrix `ubuntu-latest` + `windows-latest`:
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo test`; release builds uploaded as artifacts.
