@@ -3,6 +3,7 @@
 
 pub mod lit;
 pub mod process;
+pub mod setup;
 
 use std::path::PathBuf;
 use std::sync::Arc;
