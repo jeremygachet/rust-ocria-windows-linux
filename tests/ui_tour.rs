@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use ocria_nano_desktop::app_state::EngineStatus;
+use ocria_nano_desktop::engine::search::SearchPlaces;
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::settings::Settings;
 use ocria_nano_desktop::tour::{Tour, TourEvent, TourOutcome};
@@ -255,12 +256,14 @@ fn click_at(harness: &mut Harness<'static, Frame>, pos: egui::Pos2) {
     harness.run_steps(3);
 }
 
-/// An app on a temporary settings file, as `OcriaApp::new` would build it from `settings`.
+/// An app on a temporary settings file, as `OcriaApp::new` would build it from `settings`, but
+/// that never looks for the `lit` of this computer.
 fn app(settings: Settings, dir: &TempDir) -> Harness<'static, OcriaApp> {
-    let app = OcriaApp::with_settings(
+    let app = OcriaApp::with_places(
         egui::Context::default(),
         settings,
         Some(dir.path().join("settings.toml")),
+        SearchPlaces::default(),
     );
     let mut harness = Harness::builder()
         .with_size(egui::vec2(560.0, 640.0))

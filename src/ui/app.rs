@@ -648,8 +648,13 @@ mod tests {
             demo_tour_seen: true,
             ..Settings::default()
         };
-        let mut app = OcriaApp::with_settings(egui::Context::default(), settings, None);
-        // `with_settings` started check number 1. Renumber, so that its answer is outdated.
+        let mut app = OcriaApp::with_places(
+            egui::Context::default(),
+            settings,
+            None,
+            SearchPlaces::default(),
+        );
+        // `with_places` started check number 1. Renumber, so that its answer is outdated.
         app.engine_check = 10;
         app.model.state.engine = EngineStatus::Checking;
         app
@@ -828,7 +833,12 @@ mod tests {
     fn a_new_app_starts_by_checking_the_engine() {
         // The harness of the integration tests draws a frame on creation, which may already take
         // in the answer of a fast check: this is the only place where the first state is certain.
-        let app = OcriaApp::with_settings(egui::Context::default(), Settings::default(), None);
+        let app = OcriaApp::with_places(
+            egui::Context::default(),
+            Settings::default(),
+            None,
+            SearchPlaces::default(),
+        );
 
         assert_eq!(app.model.state.engine, EngineStatus::Checking);
         assert_eq!(app.engine_check, 1);
@@ -877,10 +887,11 @@ mod tests {
             demo_tour_seen: true,
             ..Settings::default()
         };
-        let mut app = OcriaApp::with_settings(
+        let mut app = OcriaApp::with_places(
             egui::Context::default(),
             settings,
             Some(settings_path.clone()),
+            SearchPlaces::default(),
         );
         app.engine_check = 10;
         let lit = dir.path().join("lit");
@@ -913,7 +924,12 @@ mod tests {
             demo_tour_seen: true,
             ..Settings::default()
         };
-        let app = OcriaApp::with_settings(ctx.clone(), settings, Some(settings_path.clone()));
+        let app = OcriaApp::with_places(
+            ctx.clone(),
+            settings,
+            Some(settings_path.clone()),
+            SearchPlaces::default(),
+        );
         (app, settings_path)
     }
 
