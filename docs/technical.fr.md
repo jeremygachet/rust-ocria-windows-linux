@@ -156,7 +156,7 @@ Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les mes
 
 ## Comment les réglages sont-ils stockés ?
 
-`Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, résolu par `directories::ProjectDirs::from("", "", "ocria-nano-desktop")` <!-- verify -->. Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier <!-- verify -->.
+`Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, où `<dossier de configuration>` vient de `directories::BaseDirs::config_dir()` (`~/.config` sous Linux, `%APPDATA%` sous Windows) <!-- verify -->. Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier <!-- verify -->.
 
 ## Comment fonctionne la visite guidée ?
 

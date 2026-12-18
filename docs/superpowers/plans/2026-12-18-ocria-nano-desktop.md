@@ -16,7 +16,7 @@
 - Package `ocria-nano-desktop`, library `ocria_nano_desktop`, binary `ocria-nano-desktop`.
 - Every task: TDD (failing test first), `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-features` green before commit.
 - Defaults: format Markdown; parallelism 2 (range 1–16); max files at once 10 (range 1–500); OCR language `eng` (`[a-z_+]+`); target pages empty or `^\d+(-\d+)?(,\d+(-\d+)?)*$`; password never persisted.
-- Settings file: `<config_dir>/ocria-nano-desktop/settings.toml` via `directories::ProjectDirs::from("", "", "ocria-nano-desktop")`.
+- Settings file: `<config_dir>/ocria-nano-desktop/settings.toml`, where `<config_dir>` is `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). `ProjectDirs` is not used: on Windows it would insert an extra `config` folder.
 - `lit` arguments are always `parse <input> --format <markdown|text|json> -o <output> --ocr-backend ocria-nano --ocr-language <lang> [--target-pages <p>] [--password <pwd>] -q`, passed as `OsString`s (no shell, no string joining).
 - `lit` is LiteParse iff `lit --help` stdout contains `OSS document parsing tool`.
 - Model is ready iff `lit models list` stdout has a line starting `ocria-nano@` that does not contain `(incomplete`.

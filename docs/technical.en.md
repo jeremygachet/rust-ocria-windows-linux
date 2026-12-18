@@ -156,7 +156,7 @@ A new `Msg` variant without both translations does not compile. Messages with va
 
 ## How are settings stored?
 
-`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, resolved with `directories::ProjectDirs::from("", "", "ocria-nano-desktop")` <!-- verify -->. Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file <!-- verify -->.
+`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows) <!-- verify -->. Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file <!-- verify -->.
 
 ## How does the demo tour work?
 
