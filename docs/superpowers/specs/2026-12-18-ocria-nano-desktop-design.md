@@ -267,7 +267,7 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
   is found, nor when the `lit` found is not LiteParse (that banner has the
   "Install LiteParse" button, and the click is the answer).
 - **The dialog.** A modal titled "Install LiteParse?". It shows the exact
-  command, what the command needs (an internet connection and crates.io,
+  command, what the command needs (an internet connection, crates.io and github.com,
   several minutes, Rust with `cargo`, CMake and a C++ compiler, the Microsoft
   C++ Build Tools on Windows), where it writes (the `bin` folder of cargo, cache
   folders of the user profile, a temporary folder) and two buttons, "Install" and "Not now". Escape

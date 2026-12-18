@@ -35,7 +35,7 @@ Il n'existe pas encore d'installateur : l'application est un unique fichier ex�
 
 Il y a deux possibilités.
 
-- **Laisser l'application s'en charger.** Quand l'application ne trouve pas LiteParse au premier lancement, elle demande avant de faire quoi que ce soit ; la section suivante, « Que se passe-t-il au premier lancement ? », décrit la boîte de dialogue. Après votre clic sur **Installer**, l'application exécute `cargo install liteparse --version =2.26.0 --locked` et affiche la progression. Si vous cliquez sur **Plus tard**, le bandeau garde un bouton **Installer LiteParse**.
+- **Laisser l'application s'en charger.** Quand l'application ne trouve pas LiteParse au premier lancement, elle demande avant de faire quoi que ce soit ; la section suivante, « Que se passe-t-il au premier lancement ? », décrit la boîte de dialogue. Après votre clic sur **Installer**, l'application exécute `cargo install liteparse --version =2.26.0 --locked` et affiche la progression. Si vous cliquez sur **Pas maintenant**, le bandeau garde un bouton **Installer LiteParse**.
 - **L'installer à la main.** Dans un terminal :
 
   ```
@@ -78,11 +78,11 @@ Tant qu'un bandeau est affiché, l'application n'accepte aucun fichier. **Réess
 Quand LiteParse manque et que vous n'avez pas encore répondu, une boîte de dialogue intitulée **Installer LiteParse ?** s'ouvre. Au tout premier lancement, elle attend la fin ou l'abandon de la visite guidée : les deux ne se superposent jamais. La boîte de dialogue vous indique quatre choses :
 
 - la commande qu'elle va exécuter, telle quelle : `cargo install liteparse --version =2.26.0 --locked` ;
-- que cette commande télécharge des composants depuis crates.io et les compile sur cet ordinateur, ce qui exige une connexion à Internet et peut prendre plusieurs minutes ;
+- que cette commande télécharge des composants depuis crates.io et github.com et les compile sur cet ordinateur, ce qui exige une connexion à Internet et peut prendre plusieurs minutes ;
 - qu'il faut Rust (la commande `cargo`), CMake et un compilateur C++ (sous Windows, les Microsoft C++ Build Tools) ;
 - où il range ses fichiers : LiteParse est installé pour votre compte utilisateur uniquement, sa commande `lit` va dans le dossier `bin` de cargo, les composants téléchargés sont gardés dans des dossiers de cache de votre profil utilisateur, la compilation utilise aussi un dossier temporaire, et rien d'autre n'est modifié sur l'ordinateur.
 
-Rien ne s'exécute avant votre clic sur **Installer**. **Plus tard** et la touche Échap ferment la boîte sans rien installer ; un clic à côté de la boîte ne fait rien. Chacune de ces réponses est définitive : la boîte ne revient pas, et le bandeau garde un bouton **Installer LiteParse** pour plus tard. Si vous fermez l'application sans répondre, rien n'est enregistré et la boîte revient au lancement suivant. La boîte ne s'ouvre que si aucun `lit` n'est trouvé. Le bandeau d'un `lit` qui n'est pas LiteParse a lui aussi le bouton **Installer LiteParse**, mais aucune question ne le précède : votre clic est la réponse.
+Rien ne s'exécute avant votre clic sur **Installer**. **Pas maintenant** et la touche Échap ferment la boîte sans rien installer ; un clic à côté de la boîte ne fait rien. Chacune de ces réponses est définitive : la boîte ne revient pas, et le bandeau garde un bouton **Installer LiteParse** pour plus tard. Si vous fermez l'application sans répondre, rien n'est enregistré et la boîte revient au lancement suivant. La boîte ne s'ouvre que si aucun `lit` n'est trouvé. Le bandeau d'un `lit` qui n'est pas LiteParse a lui aussi le bouton **Installer LiteParse**, mais aucune question ne le précède : votre clic est la réponse.
 
 Après votre clic sur **Installer**, le bandeau affiche « Installation de LiteParse… cela peut prendre plusieurs minutes », avec un indicateur d'activité et la dernière ligne affichée par cargo. **Annuler** tue cargo avec tous les processus qu'il a lancés, puis l'application vérifie de nouveau. Cargo ne peut pas faire le ménage après avoir été tué ; voir « Est-il sûr de laisser OCRia-nano Desktop installer LiteParse ? » plus bas. Fermer la fenêtre arrête aussi l'installation. Quand cargo réussit, l'application vérifie de nouveau et trouve `lit` dans le dossier `bin` de cargo. Le bandeau du modèle suit en général, car le modèle a son propre bouton. Si cargo échoue, le bandeau affiche ses dernières lignes, en anglais, avec **Réessayer**.
 

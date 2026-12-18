@@ -78,7 +78,7 @@ The app accepts no files while a banner is showing. **Retry** checks again; on t
 When LiteParse is missing and you have not answered yet, a dialog titled **Install LiteParse?** opens. On the very first launch it waits until the guided tour ends or is skipped, so the two never overlap. The dialog tells you four things:
 
 - the command it will run, exactly as it is executed: `cargo install liteparse --version =2.26.0 --locked`;
-- that the command downloads components from crates.io and compiles them on this computer, which needs an internet connection and can take several minutes;
+- that the command downloads components from crates.io and github.com and compiles them on this computer, which needs an internet connection and can take several minutes;
 - that it needs Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the Microsoft C++ Build Tools);
 - where it puts things: LiteParse is installed for your user account only, its `lit` goes to the `bin` folder of cargo, the components it downloads are kept in cache folders of your user profile, the build also uses a temporary folder, and nothing else on the computer is changed.
 

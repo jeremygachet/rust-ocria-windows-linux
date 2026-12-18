@@ -739,14 +739,26 @@ fn a_first_launch_without_liteparse_asks_before_anything_runs() {
 
 #[test]
 fn the_dialog_names_what_the_command_needs_in_both_languages() {
+    // Both hosts in one phrase: the banner under the dialog links to a github.com page, so the
+    // bare host name would match it and prove nothing about the dialog.
     for (language, words) in [
         (
             Lang::En,
-            ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"],
+            [
+                "crates.io and github.com",
+                "cargo",
+                "CMake",
+                "Microsoft C++ Build Tools",
+            ],
         ),
         (
             Lang::Fr,
-            ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"],
+            [
+                "crates.io et github.com",
+                "cargo",
+                "CMake",
+                "Microsoft C++ Build Tools",
+            ],
         ),
     ] {
         let mut h = harness(first_launch(language));
@@ -767,7 +779,7 @@ fn the_dialog_is_in_french_for_a_french_user() {
     for text in [
         "Installer LiteParse\u{a0}?",
         "Installer",
-        "Plus tard",
+        "Pas maintenant",
         INSTALL_COMMAND,
     ] {
         assert!(

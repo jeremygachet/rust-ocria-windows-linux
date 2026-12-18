@@ -216,13 +216,13 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              commande\u{a0}:",
         ),
         Msg::InstallLiteParseNeeds => (
-            "It downloads components from crates.io and compiles them on this computer: an \
-             internet connection is required and it can take several minutes. It also needs \
-             Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the Microsoft \
-             C++ Build Tools).",
-            "Elle télécharge des composants depuis crates.io et les compile sur cet \
-             ordinateur\u{a0}: une connexion à Internet est nécessaire et cela peut prendre \
-             plusieurs minutes. Il faut aussi Rust (la commande `cargo`), CMake et un \
+            "It downloads components from crates.io and github.com and compiles them on this \
+             computer: an internet connection is required and it can take several minutes. It \
+             also needs Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the \
+             Microsoft C++ Build Tools).",
+            "Elle télécharge des composants depuis crates.io et github.com et les compile sur \
+             cet ordinateur\u{a0}: une connexion à Internet est nécessaire et cela peut \
+             prendre plusieurs minutes. Il faut aussi Rust (la commande `cargo`), CMake et un \
              compilateur C++ (sous Windows, les Microsoft C++ Build Tools).",
         ),
         Msg::InstallLiteParseNothingElse => (
@@ -237,7 +237,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         ),
         Msg::InstallLiteParseConfirm => ("Install", "Installer"),
         Msg::InstallLiteParse => ("Install LiteParse", "Installer LiteParse"),
-        Msg::InstallLiteParseLater => ("Not now", "Plus tard"),
+        Msg::InstallLiteParseLater => ("Not now", "Pas maintenant"),
         Msg::InstallingLiteParse => (
             "Installing LiteParse… this can take several minutes",
             "Installation de LiteParse… cela peut prendre plusieurs minutes",
@@ -308,8 +308,8 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::SetAppearanceHint => (
             "System follows the operating system's light or dark mode, and uses dark when it \
              cannot tell.",
-            "Système suit le thème du système d'exploitation, clair ou sombre, et prend le \
-             sombre s'il ne peut pas le lire.",
+            "Système suit le thème clair ou sombre du système d'exploitation, et utilise le \
+             thème sombre quand il ne peut pas le déterminer.",
         ),
         Msg::ThemeLight => ("Light", "Clair"),
         Msg::ThemeDark => ("Dark", "Sombre"),
@@ -343,9 +343,10 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::HelpInstallBody => (
             "The app needs LiteParse and its `lit` command. When it is missing, click \"Install \
              LiteParse\" in the app: after you confirm, the app runs `cargo install liteparse \
-             --version =2.26.0 --locked` for you. This downloads and compiles LiteParse, so it \
-             needs an internet connection, Rust, CMake and a C++ compiler, and can take several \
-             minutes. You can run the same command in a terminal instead.\n\
+             --version =2.26.0 --locked` for you. This downloads components from crates.io and \
+             github.com and compiles them, so it needs an internet connection, Rust, CMake and \
+             a C++ compiler, and can take several minutes. You can run the same command in a \
+             terminal instead.\n\
              The OCRia-nano model is a second download (about 90 MB). Click \"Install the \
              OCRia-nano model\" in the app, or run `lit models pull ocria-nano` in a terminal.\n\
              LiteParse and the model are each downloaded once: afterwards, conversions work \
@@ -353,9 +354,10 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
             "L'application a besoin de LiteParse et de sa commande `lit`. S'il est absent, \
              cliquez sur «\u{a0}Installer LiteParse\u{a0}» dans l'application\u{a0}: après \
              votre confirmation, elle lance pour vous `cargo install liteparse --version \
-             =2.26.0 --locked`. Cela télécharge et compile LiteParse\u{a0}: il faut donc une \
-             connexion à Internet, Rust, CMake et un compilateur C++, et cela peut prendre \
-             plusieurs minutes. Vous pouvez lancer cette même commande dans un terminal.\n\
+             =2.26.0 --locked`. Cela télécharge des composants depuis crates.io et \
+             github.com et les compile\u{a0}: il faut donc une connexion à Internet, Rust, \
+             CMake et un compilateur C++, et cela peut prendre plusieurs minutes. Vous pouvez \
+             lancer cette même commande dans un terminal.\n\
              Le modèle OCRia-nano est un second téléchargement (environ 90 Mo). Cliquez sur \
              «\u{a0}Installer le modèle OCRia-nano\u{a0}» dans l'application, ou lancez \
              `lit models pull ocria-nano` dans un terminal.\n\
@@ -840,6 +842,10 @@ mod tests {
             for stale in ["only download", "seul téléchargement"] {
                 assert!(!help.contains(stale), "{lang:?}: {stale:?} is stale");
             }
+            // The build downloads from both hosts, as the dialog says.
+            for host in ["crates.io", "github.com"] {
+                assert!(help.contains(host), "{lang:?}: {host} is not in {help:?}");
+            }
         }
         let (en, fr) = (
             t(Lang::En, Msg::HelpInstallBody),
@@ -937,8 +943,14 @@ mod tests {
         // The help text says what "System" does when the operating system does not say.
         assert!(en(Msg::SetAppearanceHint).contains("System follows the operating system"));
         assert!(en(Msg::SetAppearanceHint).contains("dark"));
-        assert!(fr(Msg::SetAppearanceHint).contains("Système suit le thème du système"));
-        assert!(fr(Msg::SetAppearanceHint).contains("sombre"));
+        assert!(
+            fr(Msg::SetAppearanceHint)
+                .contains("Système suit le thème clair ou sombre du système d'exploitation")
+        );
+        assert!(
+            fr(Msg::SetAppearanceHint)
+                .contains("utilise le thème sombre quand il ne peut pas le déterminer")
+        );
         // The help lists the setting among the others, and says it applies at once.
         assert!(
             en(Msg::HelpSettingsBody)
@@ -979,7 +991,8 @@ mod tests {
         assert_eq!(en(Msg::InstallLiteParse), "Install LiteParse");
         assert_eq!(fr(Msg::InstallLiteParse), "Installer LiteParse");
         assert_eq!(en(Msg::InstallLiteParseLater), "Not now");
-        assert_eq!(fr(Msg::InstallLiteParseLater), "Plus tard");
+        // The answer is final (the dialog never comes back): the label promises no reminder.
+        assert_eq!(fr(Msg::InstallLiteParseLater), "Pas maintenant");
         assert_eq!(en(Msg::CancelInstall), "Cancel");
         assert_eq!(fr(Msg::CancelInstall), "Annuler");
         assert_eq!(
@@ -996,7 +1009,15 @@ mod tests {
     fn the_install_dialog_says_what_it_needs() {
         for lang in Lang::ALL {
             let needs = t(lang, Msg::InstallLiteParseNeeds);
-            for word in ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"] {
+            // The build scripts download from github.com too: a network that allows crates.io
+            // only must be warned where the user consents.
+            for word in [
+                "crates.io",
+                "github.com",
+                "cargo",
+                "CMake",
+                "Microsoft C++ Build Tools",
+            ] {
                 assert!(
                     needs.contains(word),
                     "{lang:?}: {word} is missing from {needs:?}"
