@@ -4,9 +4,11 @@
 
 OCRia-nano Desktop est une application de bureau gratuite et locale qui convertit des PDF en Markdown, texte ou JSON avec OCRia-nano de LlamaIndex, sous Windows et Ubuntu.
 
-![Fenêtre principale d'OCRia-nano Desktop avec une zone de dépôt, une liste de formats, un bouton de destination et la liste des fichiers convertis](docs/images/main-window.fr.png)
+![Fenêtre principale d'OCRia-nano Desktop dans le thème clair par défaut : une fenêtre blanche avec une zone de dépôt bleu clair, une liste de formats, un bouton de destination et la liste des fichiers convertis](docs/images/main-window.fr.png)
 
 Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et un dossier de destination, et les fichiers sont convertis sur votre ordinateur. L'application est une interface graphique pour `lit`, l'outil en ligne de commande de [LiteParse](https://github.com/run-llama/liteparse), l'analyseur de documents open source et local de LlamaIndex. OCRia-nano est le petit modèle d'OCR et de mise en page (de 8 à 32 millions de paramètres) que `lit` exécute sur le processeur. LlamaIndex publie les deux ; cette application est un projet distinct qui se contente de les appeler.
+
+Par défaut, la fenêtre est blanche avec une zone de dépôt bleu clair. Dans le menu (☰), **Réglages**, **Apparence** propose un thème sombre et le thème de votre système d'exploitation.
 
 ## Que fait OCRia-nano Desktop ?
 
@@ -18,6 +20,8 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 - Aucun fichier n'est jamais écrasé : `rapport.md` devient `rapport (1).md`, puis `rapport (2).md`.
 - État de chaque fichier : En attente, Conversion en cours, Terminé ou Échec. Une ligne en échec se déplie sur les 20 dernières lignes que `lit` a écrites sur sa sortie d'erreur.
 - Fonctionnement hors ligne une fois le modèle installé. L'application n'effectue elle-même aucun appel réseau.
+- Proposition d'installer LiteParse au premier lancement : une fois que vous avez confirmé dans une boîte de dialogue, l'application lance elle-même `cargo install`.
+- Fenêtre blanche avec une zone de dépôt bleu clair par défaut ; Clair, Sombre ou Système se choisit dans les réglages.
 - Interface en français ou en anglais, selon la langue du système.
 - Fenêtre d'aide et visite guidée en quatre étapes, qui fonctionnent sans `lit` ni modèle.
 - À la fermeture de la fenêtre, les conversions en cours sont arrêtées et leurs fichiers partiels supprimés.
@@ -30,13 +34,15 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 | Entrée | Fichiers PDF (`.pdf`, majuscules ou minuscules) |
 | Formats de sortie | Markdown (`.md`, par défaut), texte (`.txt`), JSON (`.json`) |
 | Moteur de conversion | `lit parse` de LiteParse, toujours avec `--ocr-backend ocria-nano` |
+| LiteParse installé par l'application | `cargo install liteparse --version =2.26.0 --locked`, seulement après votre confirmation. 2.26.0 est la version avec laquelle l'application est testée. Il faut Rust (`cargo`), CMake et un compilateur C++. |
 | Rust pour compiler l'application | 1.95 ou plus récent |
 | Conversions en parallèle | 2 par défaut, de 1 à 16 |
 | PDF à la fois | 10 par défaut, de 1 à 500 |
 | Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
 | Langues de l'interface | Français, anglais |
+| Thèmes | Clair (par défaut), Sombre, Système |
 | Boîte à outils graphique | [egui](https://github.com/emilk/egui) via eframe, en Rust |
-| Réseau | Aucun pendant la conversion ; seul le téléchargement du modèle, que vous déclenchez vous-même, utilise le réseau. |
+| Réseau | Aucun pendant la conversion. L'application elle-même n'effectue aucun appel réseau. Deux commandes que vous lancez d'un clic téléchargent des fichiers : `cargo install` (LiteParse) et `lit models pull` (le modèle). |
 | Licence de l'application | MIT OR Apache-2.0 |
 | Fichier de réglages | `~/.config/ocria-nano-desktop/settings.toml` sous Ubuntu, `%APPDATA%\ocria-nano-desktop\settings.toml` sous Windows |
 | Licence de LiteParse | Apache-2.0 |
@@ -44,18 +50,18 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 
 ## Comment installer OCRia-nano Desktop ?
 
-L'application a besoin de trois éléments sur votre ordinateur : `lit` de LiteParse, le modèle OCRia-nano et l'application elle-même.
+L'application a besoin de trois éléments sur votre ordinateur : l'application elle-même, `lit` de LiteParse et le modèle OCRia-nano. Elle peut se procurer les deux derniers pour vous, chacun après un clic de votre part.
 
-1. Installez Rust 1.95 ou plus récent avec [rustup](https://rustup.rs) si ce n'est pas déjà fait ; la chaîne d'outils stable actuelle est assez récente. Sous Windows, rustup vous demande aussi d'installer les outils de compilation C++ de Microsoft.
-2. Installez LiteParse avec `cargo install liteparse` ; le [crate liteparse sur crates.io](https://crates.io/crates/liteparse) fournit le programme `lit`. Vérifiez avec `lit --help` : la première ligne doit commencer par « OSS document parsing tool ».
-3. Installez le modèle, environ 90 Mo, une seule fois : cliquez sur **Installer le modèle OCRia-nano** dans l'application, ou lancez `lit models pull ocria-nano` dans un terminal.
-4. Procurez-vous l'application : téléchargez l'artefact `ocria-nano-desktop-ubuntu-latest` ou `ocria-nano-desktop-windows-latest` d'une exécution réussie du [workflow CI](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), ou compilez-la avec `cargo install --path .` depuis un clone de ce dépôt.
+1. Installez Rust 1.95 ou plus récent avec [rustup](https://rustup.rs) si ce n'est pas déjà fait ; la chaîne d'outils stable actuelle est assez récente. Rust fournit `cargo`, que l'application utilise pour installer LiteParse. Sous Windows, rustup vous demande aussi d'installer les outils de compilation C++ de Microsoft. La compilation de LiteParse exige en outre CMake et un compilateur C++ : sous Ubuntu, `sudo apt-get install build-essential cmake` installe les deux ; sous Windows, installez [CMake](https://cmake.org/download/) si vous ne l'avez pas.
+2. Procurez-vous l'application : téléchargez l'artefact `ocria-nano-desktop-ubuntu-latest` ou `ocria-nano-desktop-windows-latest` d'une exécution réussie du [workflow CI](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), ou compilez-la avec `cargo install --path .` depuis un clone de ce dépôt.
+3. Lancez l'application. Quand LiteParse manque, une boîte de dialogue intitulée **Installer LiteParse ?** s'affiche une seule fois, après la visite guidée. Elle montre la commande qui sera exécutée, `cargo install liteparse --version =2.26.0 --locked`, et rien ne démarre avant votre clic sur **Installer**. L'installation dure plusieurs minutes. Si vous cliquez sur **Plus tard**, installez LiteParse vous-même avec `cargo install liteparse` dans un terminal. Vérifiez le résultat avec `lit --help` : la première ligne doit commencer par « OSS document parsing tool ».
+4. Installez le modèle, environ 90 Mo, une seule fois : cliquez sur **Installer le modèle OCRia-nano** dans l'application, ou lancez `lit models pull ocria-nano` dans un terminal. Le téléchargement du modèle garde son propre bouton ; installer LiteParse ne le déclenche pas.
 
-Vous pouvez lancer l'application avant l'étape 3 : elle affiche alors un bandeau qui nomme l'élément manquant, avec un bouton **Installer le modèle OCRia-nano** quand c'est le modèle qui manque, et n'accepte aucun fichier tant que la vérification n'est pas réussie. Le [guide d'utilisation](docs/user-guide.fr.md) détaille chaque étape avec les messages exacts. Pour compiler sous Ubuntu, quelques bibliothèques système sont nécessaires ; le [guide technique](docs/technical.fr.md) les liste.
+Si un élément manque encore au lancement, un bandeau le nomme, avec un bouton **Installer LiteParse** quand c'est `lit` qui manque et un bouton **Installer le modèle OCRia-nano** quand c'est le modèle. L'application n'accepte aucun fichier tant que la vérification n'est pas réussie. Si vous cliquez sur **Installer LiteParse** alors que Rust n'est pas installé, le bandeau indique « Rust est nécessaire pour installer LiteParse » : installez Rust, puis cliquez sur **Réessayer**. Le [guide d'utilisation](docs/user-guide.fr.md) détaille chaque étape avec les messages exacts. Pour compiler sous Ubuntu, quelques bibliothèques système sont nécessaires ; le [guide technique](docs/technical.fr.md) les liste.
 
 ## Comment convertir mon premier PDF ?
 
-1. Lancez `ocria-nano-desktop`. Le premier démarrage déroule une visite guidée en quatre étapes ; **Passer** la ferme.
+1. Lancez `ocria-nano-desktop`. Le premier démarrage déroule une visite guidée en quatre étapes ; **Passer** la ferme. Répondez ensuite à la question sur LiteParse si l'application la pose.
 2. Choisissez le format dans la liste, puis le dossier de destination avec le bouton placé à côté de **Destination**. Par défaut, c'est votre dossier Documents.
 3. Déposez des PDF sur la fenêtre, ou cliquez sur la zone de dépôt.
 4. Attendez **Terminé** sur chaque ligne, puis cliquez sur le bouton 📂 de la ligne (**Ouvrir le dossier**) pour voir les résultats.
@@ -64,7 +70,23 @@ Vous pouvez lancer l'application avant l'étape 3 : elle affiche alors un bande
 
 ### OCRia-nano Desktop envoie-t-il mes PDF dans le cloud ?
 
-Non. OCRia-nano Desktop n'envoie aucun PDF dans le cloud : les conversions s'exécutent sur votre ordinateur, par l'intermédiaire de `lit`, toujours avec `--ocr-backend ocria-nano`, qui fonctionne hors ligne une fois le modèle installé. L'application n'effectue aucun appel réseau. Le seul téléchargement est celui du modèle, réalisé par `lit models pull ocria-nano` quand vous cliquez sur le bouton d'installation ou lancez la commande vous-même.
+Non. OCRia-nano Desktop n'envoie aucun PDF dans le cloud : les conversions s'exécutent sur votre ordinateur, par l'intermédiaire de `lit`, toujours avec `--ocr-backend ocria-nano`, qui fonctionne hors ligne une fois le modèle installé. L'application n'effectue elle-même aucun appel réseau. Deux opérations téléchargent des fichiers, chacune lancée par votre clic comme processus enfant de l'application : `cargo install` récupère LiteParse sur crates.io (et, pendant la compilation, quelques composants sur github.com), et `lit models pull ocria-nano` télécharge le modèle. Aucune de ces commandes ne reçoit vos PDF. Vous pouvez aussi lancer les deux dans un terminal.
+
+### Est-il sûr de laisser OCRia-nano Desktop installer LiteParse ?
+
+Rien ne s'exécute avant votre clic sur **Installer** dans la boîte de dialogue ou dans le bandeau. L'application lance une seule commande fixe, affichée dans la boîte de dialogue : `cargo install liteparse --version =2.26.0 --locked`. Aucun shell n'intervient, et aucun texte que vous saisissez n'atteint la commande. Elle installe `lit` pour votre compte utilisateur uniquement, dans le dossier `bin` de cargo (`~/.cargo/bin` sous Ubuntu, `%USERPROFILE%\.cargo\bin` sous Windows). La compilation conserve aussi des composants téléchargés dans des dossiers de cache de votre profil utilisateur. Un bouton **Annuler** arrête l'installation, tout comme la fermeture de la fenêtre. Le [guide d'utilisation](docs/user-guide.fr.md) liste ce qui est téléchargé.
+
+### Que faire si Rust n'est pas installé sur mon ordinateur ?
+
+Lancez quand même l'installation (**Installer** dans la boîte de dialogue, **Installer LiteParse** dans le bandeau) : le bandeau indique alors « Rust est nécessaire pour installer LiteParse » et renvoie vers [rustup.rs](https://rustup.rs). Installez Rust, puis cliquez sur **Réessayer** dans l'application. Elle cherche `cargo` dans `~/.cargo/bin` (`%USERPROFILE%\.cargo\bin` sous Windows) en plus du `PATH` : inutile de la relancer. Si vous préférez ne pas installer Rust, vous pouvez indiquer l'emplacement d'un `lit` existant dans **Réglages**, **Exécutable LiteParse**.
+
+### Quel thème OCRia-nano Desktop utilise-t-il par défaut ?
+
+Le thème clair : une fenêtre blanche avec une zone de dépôt bleu clair entourée d'une bordure bleue en tirets. La zone passe à un bleu plus soutenu pendant que des fichiers survolent la fenêtre.
+
+### Peut-on changer le thème d'OCRia-nano Desktop ?
+
+Oui. Ouvrez le menu (☰), choisissez **Réglages**, puis sélectionnez **Clair**, **Sombre** ou **Système** dans **Apparence**. La fenêtre change aussitôt et le choix est enregistré. **Système** suit le mode clair ou sombre de votre système d'exploitation, et prend le sombre quand le système ne le dit pas.
 
 ### Peut-on convertir plusieurs PDF à la fois ?
 
@@ -84,7 +106,7 @@ Markdown, le format par défaut, convient au texte avec titres et tableaux. Le t
 
 ### Pourquoi l'application indique-t-elle que `lit` n'est pas LiteParse ?
 
-Un autre programme nommé `lit` passe en premier dans votre `PATH` ; sous Ubuntu, il s'agit souvent de l'outil de test de LLVM. L'application reconnaît LiteParse à la mention « OSS document parsing tool » dans la sortie de `lit --help`. Installez LiteParse avec `cargo install liteparse`, puis indiquez son emplacement dans **Réglages**, **Exécutable LiteParse**, si le mauvais `lit` reste prioritaire.
+L'application a essayé tous les `lit` qu'elle connaît, et aucun n'a affiché le texte « OSS document parsing tool » dans la sortie de `lit --help`. Elle essaie, dans cet ordre, le fichier indiqué dans **Réglages**, le `lit` de votre `PATH`, puis le `lit` des dossiers `bin` de cargo. Le premier qui est LiteParse l'emporte : l'outil de test de LLVM, souvent en tête du `PATH` sous Ubuntu, ne masque donc plus un LiteParse installé par `cargo install`. Si vous voyez ce message, installez LiteParse (bouton **Installer LiteParse** ou `cargo install liteparse`) ou indiquez son emplacement dans **Réglages**, **Exécutable LiteParse**.
 
 ### OCRia-nano est-il gratuit pour un usage commercial ?
 
@@ -108,7 +130,7 @@ OCRia-nano Desktop n'a pas été testé sous macOS. Les plateformes prises en ch
 
 ### Que se passe-t-il si je ferme la fenêtre pendant une conversion ?
 
-L'application arrête tous les processus `lit` en cours, avec ceux qu'ils ont lancés, supprime les fichiers de sortie incomplets et abandonne les fichiers en attente. Aucune confirmation n'est demandée.
+L'application arrête tous les processus `lit` en cours, avec ceux qu'ils ont lancés, supprime les fichiers de sortie incomplets et abandonne les fichiers en attente. Elle arrête aussi une installation de LiteParse ou un téléchargement du modèle en cours. Aucune confirmation n'est demandée.
 
 ## Documentation
 

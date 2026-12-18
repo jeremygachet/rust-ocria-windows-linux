@@ -47,7 +47,7 @@ Three seams keep the pieces testable:
 
 - `Converter` is a trait with one method, `convert(&ConversionRequest, &CancelToken) -> Result<(), ConversionError>`. The queue knows only the trait. Tests use a fake converter; production uses `LitConverter`.
 - `build_args(&ConversionRequest) -> Vec<OsString>` is a pure function. `LitConverter` only spawns the process and waits.
-- `AppState` holds the job rows, the notice and the engine status, and changes through plain methods that need no window. `UiModel` wraps it with the settings, the open windows and the tour. `show(ui, &mut UiModel)` draws from it and returns `UiAction` values; apart from what the user edits in the settings window, it changes nothing. `OcriaApp` in `src/ui/app.rs` performs the side effects: queue, engine checks, model download, file dialogs and the settings file.
+- `AppState` holds the job rows, the notice and the engine status, and changes through plain methods that need no window. `UiModel` wraps it with the settings, the open windows and the tour. `show(ui, &mut UiModel)` draws from it and returns `UiAction` values; apart from what the user edits in the settings window, it changes nothing. `OcriaApp` in `src/ui/app.rs` performs the side effects: queue, engine checks, LiteParse installation, model download, file dialogs and the settings file.
 
 ## Where is each module?
 
@@ -57,19 +57,22 @@ Three seams keep the pieces testable:
 | `src/lib.rs` | Module declarations, `#![forbid(unsafe_code)]`, crate version |
 | `src/format.rs` | `OutputFormat`: command-line value and file extension |
 | `src/settings.rs` | `Settings`, defaults, clamping, TOML load and save |
+| `src/theme.rs` | `ThemeChoice`, the `Palette` of each theme, `apply`, WCAG `contrast_ratio` |
 | `src/signals.rs` | `TerminationRequest` flag and `watch`: SIGTERM, SIGINT and SIGHUP (Unix) |
 | `src/intake.rs` | Filter, deduplicate and limit dropped paths |
 | `src/output_path.rs` | Collision-free output path |
 | `src/engine/mod.rs` | `Converter` trait, `ConversionRequest`, `ConversionError`, `CancelToken` |
 | `src/engine/process.rs` | Cancellable process-group runner, stderr tail |
 | `src/engine/lit.rs` | `LitConverter` and `build_args` |
-| `src/engine/setup.rs` | Detect `lit`, read the model status, pull the model |
+| `src/engine/search.rs` | `SearchPlaces`: where `cargo` and `lit` are looked for (the `PATH`, then the `bin` folders of cargo) |
+| `src/engine/setup.rs` | Detect `lit` among its candidates, read the model status, pull the model |
+| `src/engine/install.rs` | `install_liteparse`: runs `cargo install liteparse`; `LITEPARSE_VERSION`, `InstallError` |
 | `src/queue.rs` | FIFO queue with a bounded set of running jobs |
 | `src/app_state.rs` | UI-independent state and its reducers |
 | `src/i18n.rs` | `Lang`, `Msg`, translations, locale detection |
 | `src/tour.rs` | Demo tour state machine and simulated timeline |
-| `src/ui/` | `mod.rs` (`show`, `UiModel`, `UiAction`), `app.rs` (`OcriaApp`), `drop_zone.rs`, `job_list.rs`, `engine_banner.rs`, `settings_panel.rs`, `menu.rs`, `help.rs`, `dialog.rs`, `tour_overlay.rs` |
-| `src/bin/fake_lit.rs` | Test-only stand-in for `lit`, built with the `fake-lit` feature |
+| `src/ui/` | `mod.rs` (`show`, `UiModel`, `UiAction`), `app.rs` (`OcriaApp`), `drop_zone.rs`, `job_list.rs`, `engine_banner.rs`, `install_dialog.rs`, `settings_panel.rs`, `menu.rs`, `help.rs`, `dialog.rs`, `tour_overlay.rs` |
+| `src/bin/fake_lit.rs` | Test-only stand-in for `lit` and, copied as `cargo`, for `cargo install`; built with the `fake-lit` feature |
 | `tests/` | Integration tests and `tests/support/mod.rs` |
 
 ## How does the app call `lit`?
@@ -98,15 +101,18 @@ The app never passes `--extract-images`, so `lit` writes the single output file 
 
 ### How does the app recognise LiteParse and the model?
 
-- **Finding `lit`.** `resolve_lit` uses the configured path if it is a file; otherwise, including when the configured path does not exist, it looks `lit` up on `PATH` with the `which` crate.
+- **Finding `lit`.** `lit_candidates` lists the programs that may be LiteParse, best first and each once: the configured file if it is a file (a configured path that does not exist is skipped, not an error), the `lit` on the `PATH` (found with the `which` crate), then the `lit` in the `bin` folders of cargo, `CARGO_HOME/bin` before `~/.cargo/bin`. `detect_engine_in` probes them in that order and the first LiteParse wins. If none is, the result is `NotLiteParse` with the first program that ran, or `NotFound` when no program ran. A desktop launcher often starts the app without the shell's `PATH`, which is why the folders of cargo are searched too.
+- **Where the places come from.** `SearchPlaces` holds the `PATH`, `CARGO_HOME` and the home folder as plain values, so the tests never touch the process environment. `OcriaApp` builds it once from the environment when it starts: a `PATH` changed afterwards is not seen, but the folders of cargo are listed again on every check.
 - **Telling LiteParse from LLVM's `lit`.** `probe_lit` runs `lit --help` and requires "OSS document parsing tool" in stdout. It then runs `lit --version` and reads the version (`lit 2.26.0` gives `2.26.0`). A program that cannot run gives `NotFound`, one without the marker gives `NotLiteParse`.
 - **Model status.** `model_status` runs `lit models list` and passes stdout to `parse_models_list`. The model is ready (`Installed`, with its version) when a line starts with `ocria-nano@` and does not contain `(incomplete`. If every such line contains `(incomplete`, the status is `Incomplete`; anything else, or a failing `lit models list`, gives `Missing`.
 - **Installing the model.** `pull_model` runs `lit models pull ocria-nano`, forwards each stderr line to the UI and returns the stderr tail as the error message on failure. `lit` downloads from `huggingface.co`, `github.com` and `api.nuget.org`; this is the only place where the app asks `lit` to download anything.
+- **Installing LiteParse.** `install_liteparse` finds `cargo` with `SearchPlaces::find_cargo` (the `PATH`, then the folders of cargo) and runs `cargo install liteparse --version =2.26.0 --locked`. The arguments come from `install_args`, and `install_command_line` renders the same list for the dialog, so the user reads exactly what runs. The command is built without a shell and no text typed by the user reaches it. `LITEPARSE_VERSION` is the version the flags of `build_args` were checked against; raise it only together with a check of those flags. Each stderr line of cargo goes to the UI as progress. The result is `Ok`, `InstallError::CargoMissing` (no `cargo` anywhere), `InstallError::Cancelled` (the process tree was killed) or `InstallError::Failed` with the last 20 stderr lines, or `cargo exited with <code>` when it printed none.
+- **What the build downloads.** `cargo install` fetches the crates from crates.io. The build scripts of two dependencies that LiteParse 2.26.0 locks also download from `github.com`: `liteparse-pdfium-sys` 1.19.0 a PDFium binary (checked against a SHA-256), and `tesseract-rs` 0.5.1 the sources of Leptonica and Tesseract plus OCR data files, which it then compiles with CMake and a C++ compiler. They cache these in `~/.cache/pdfium-rs` and `~/.tesseract-rs` (`%LOCALAPPDATA%\pdfium-rs` and `%APPDATA%\tesseract-rs` on Windows). This comes from reading those build scripts, not from the app, which neither controls nor tests it.
 - **No model, no conversion.** `AppState::can_convert` is true only when the engine status is `Ready`, and `add_files` accepts nothing otherwise.
 
 ### How are processes started and stopped?
 
-`run_cancellable` in `src/engine/process.rs` starts every child, `lit parse` and `lit models pull`, through the `command-group` crate: a process group on Linux, a Job Object on Windows. Killing the child therefore kills its whole tree, which matters because the npm and pip launchers of `lit` may start a second process. On Windows the child is also created without a console window, so a GUI app does not flash one for each conversion.
+`run_cancellable` in `src/engine/process.rs` starts every child, `lit parse`, `lit models pull` and `cargo install`, through the `command-group` crate: a process group on Linux, a Job Object on Windows. Killing the child therefore kills its whole tree, which matters because the npm and pip launchers of `lit` may start a second process. On Windows the child is also created without a console window, so a GUI app does not flash one for each conversion.
 
 The runner redirects stdin to null, reads stdout and stderr on two threads, keeps the last 20 stderr lines in a ring buffer and polls `try_wait` every 50 ms. When the `CancelToken` is set it kills the group and waits. Once the process has ended, the runner waits at most 2 seconds for the pipes to close (200 ms after a cancellation, when the pipes close at once), so a descendant that keeps a pipe open cannot hang it. If a pipe is still open then, the runner kills the group, so that the descendant does not stay behind as an orphan, and returns the stdout read so far. A process that left the group on its own is out of reach of that kill. `LitConverter::convert` then maps the outcome:
 
@@ -130,6 +136,17 @@ Only a normal window close runs `OcriaApp::on_exit`, which calls `queue.shutdown
 `signal-hook` is a `cfg(unix)` dependency. A signal that cannot be caught, such as SIGKILL, still leaves a running `lit` behind on Linux; it ends by itself when its conversion ends.
 
 On Windows a GUI app receives no such signals. Instead `spawn_group` creates each Job Object with `kill_on_drop(true)`, which sets `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`: when the app process ends, however it ends (a crash, or the Task Manager killing it), Windows closes the job handle and ends every process in the job.
+
+## How does the first-launch installation of LiteParse work?
+
+Four pieces cooperate, and none of them runs `cargo` before the user clicks.
+
+- `EngineStatus` carries the states: `LitMissing` (no `lit` at all), `InstallingLiteParse { last_line }`, `LiteParseInstallFailed { message }` and `CargoMissing`. `NotLiteParse` keeps its own banner, without an install button.
+- `src/ui/install_dialog.rs` draws the question as an `egui::Modal`. `is_to_ask` holds when no tour is open, the engine status is `LitMissing` and `Settings::liteparse_install_asked` is false. The dialog only returns actions: `UiAction::InstallLiteParse` from **Install**, `UiAction::SkipLiteParseInstall` from **Not now** or Escape. A click beside the dialog decides nothing.
+- `src/ui/engine_banner.rs` draws the other states. `LitMissing` gets **Install LiteParse** and **Retry**; while installing, the banner shows a spinner, the last progress line and **Cancel**; after a failure it shows the stderr tail and **Retry**; `CargoMissing` shows the rustup link and **Retry**. On the last two, **Retry** sends `InstallLiteParse` again, because the user already validated the installation. The settings window reuses the same banners in its engine row.
+- `OcriaApp::install_liteparse` does the work. It first calls `mark_install_asked`, which sets `liteparse_install_asked` and saves the settings, so that every answer settles the question for good. It then increments `engine_check`, because a detection still running would report a state that the installation is about to change, sets `InstallingLiteParse` and starts the thread `liteparse-install`. That thread calls `install_liteparse`, sends `Background::InstallProgress` for each stderr line and ends with `Background::InstallFinished`. On `Ok` or `Cancelled` the app runs `check_engine` and lets the detection say what is installed; `CargoMissing` and `Failed` become the matching `EngineStatus`. `UiAction::CancelLiteParseInstall` fires the token. `shutdown`, which runs when the window closes, stops the installation like it stops the model download. While one of them runs, a changed LiteParse path in the settings does not start a detection.
+
+While the demo tour is open, `is_to_ask` is false and `OcriaApp::dispatch` ignores every action except `Tour(..)`, so the first launch shows the tour first and the question after it.
 
 ## How does the queue work?
 
@@ -167,13 +184,23 @@ let (en, fr) = match msg { /* every Msg variant */ };
 match lang { Lang::En => en, Lang::Fr => fr }
 ```
 
-A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading. The app's own errors have a message of their own: `ConversionError::LitUnavailable` (no `lit` known when a job starts) is translated by the job list, and so is the failure to start the download thread.
+A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit`, or from `cargo` during the installation, are shown as they are, in English, under a translated heading. The app's own errors have a message of their own: `ConversionError::LitUnavailable` (no `lit` known when a job starts) is translated by the job list, and so is the failure to start the download thread or the installation thread (`Msg::InstallThreadFailed` and `Msg::LiteParseThreadFailed`).
 
 ## How are settings stored?
 
-`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored. Saving writes `settings.toml.tmp` next to the file and renames it over `settings.toml`, so a crash in the middle of a save cannot leave a truncated file (which would load as the defaults).
+`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored. Two fields came with the installation and the themes: `theme`, a `ThemeChoice` that defaults to `light`, and `liteparse_install_asked`, a `bool` that defaults to `false`; both are read like the others, with a fallback to their default. Saving writes `settings.toml.tmp` next to the file and renames it over `settings.toml`, so a crash in the middle of a save cannot leave a truncated file (which would load as the defaults).
 
-The settings window reports `UiAction::SettingsChanged` when an edit ends, not on every frame of a drag or every keystroke: when the mouse button is released, when a field loses the focus or Enter is pressed, and at once for a tick box or the language list. A valid text typed before an invalid ending is saved when the field is left. `OcriaApp` then writes the file, passes the new parallelism to the queue and checks `lit` again if its path changed.
+The settings window reports `UiAction::SettingsChanged` when an edit ends, not on every frame of a drag or every keystroke: when the mouse button is released, when a field loses the focus or Enter is pressed, and at once for a tick box, the language list or the appearance list. A valid text typed before an invalid ending is saved when the field is left. `OcriaApp` then writes the file, applies the theme, passes the new parallelism to the queue and checks `lit` again if its path changed.
+
+## How do the themes work?
+
+`src/theme.rs` holds three things. `ThemeChoice` is what the settings store: `Light` (the default), `Dark` or `System`, written to the TOML as `light`, `dark` or `system`; `ThemeChoice::ALL` gives the order of the list in the settings window. `Palette` lists every colour the app picks as documented constants, `Palette::LIGHT` and `Palette::DARK`, so no drawing code carries a colour of its own. `apply(ctx, choice)` installs the visuals built from both palettes with `Context::set_visuals_of`, then calls `set_theme` with the egui preference of the choice. `OcriaApp::with_places` calls it at startup and `settings_changed` after every edit, so a new choice shows at once.
+
+`System` follows the operating system through egui, which uses dark when the system does not say. Drawing code asks `Palette::for_dark_mode(ui.visuals().dark_mode)`, so the drop zone and the colour of a finished row follow whichever theme is in use, `System` included.
+
+The light palette is a white panel with a light blue drop zone: fill `#EAF3FF` and dashed border `#3B82F6`, which become `#D6E8FF` and `#1D4ED8` while files hover over the window or the pointer is on the zone. It also restyles the widgets of egui: blue-grey outlines on light controls and a blue selection. The dark palette keeps the dark visuals of egui and adds only the drop zone: fill `#1B222D` and border `#4C8DF6`, then `#1D2633` and `#7DB3FF`. A test ties the values it shares with egui to `Visuals::dark()`.
+
+`contrast_ratio` computes the WCAG 2.x contrast ratio of two opaque colours. Unit tests in `src/theme.rs` require at least 4.5:1 for every text and background pair of both palettes and at least 3:1 for outlines and graphics. `tests/ui_theme.rs` renders the real screens with `egui_kittest` and holds the text and outlines that are actually drawn to the same limits: the main window, the banners, the settings and help windows and the tour callout in the light theme, and the drop zone in the dark theme.
 
 ## How do the file dialogs open?
 
@@ -208,7 +235,7 @@ cargo build --release
 
 The binary is `target/release/ocria-nano-desktop`, or `ocria-nano-desktop.exe` on Windows. On Windows, release builds use the GUI subsystem, so no console window opens. Use `cargo install --path .` to install it into Cargo's `bin` folder. Set `RUST_LOG=debug` to see log output, since the app starts `env_logger`; on Windows, run a debug build (`cargo run`) for this, because a release build has no console.
 
-To run the full app you also need `lit` and the model; see the [user guide](user-guide.en.md).
+To run the full app you also need `lit` and the model. The app offers to install both on its own, see the [user guide](user-guide.en.md).
 
 ## How do I run the tests?
 
@@ -219,7 +246,9 @@ The repository defines a Cargo alias in `.cargo/config.toml`: `cargo t` runs `ca
 | Unit tests | Format, settings, intake, output paths, `build_args`, `AppState` reducers, i18n, tour |
 | Queue tests | A fake `Converter` proves FIFO start order, the parallelism cap, failure isolation, name reservation (also after a failure), cancellation, live parallelism changes, that starting a job runs on the job thread, and that `shutdown` waits for the last `notify` of every thread |
 | `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the arguments `lit` receives, the last 20 stderr lines, missing output, spawn errors, cancellation in under 2 seconds and that a cancellation kills a grandchild process too |
-| Setup tests | Detection of `lit`, an imitation of LLVM's `lit`, model states and the pull |
+| Setup tests | Detection of `lit` (candidates tried in the order configured file, `PATH`, folders of cargo), an imitation of LLVM's `lit`, model states and the pull |
+| Install tests | `fake-lit` copied as `cargo`: `tests/install.rs` checks the exact arguments, the progress lines, the stderr tail of a failure, a missing or unstartable `cargo`, and that a cancellation kills the whole process tree; `tests/ui_install.rs` drives `OcriaApp` through the dialog, **Not now**, the question waiting for the tour, a failed install and its retry, a missing `cargo`, cancelling and closing the window |
+| Theme tests | `src/theme.rs` checks the palettes and their contrast ratios; `tests/ui_theme.rs` checks the colours painted by the real screens, the legibility of their text, the Appearance control in both languages and that a choice is stored and reported |
 | UI tests | `egui_kittest` renders `show` from a `UiModel` and checks widgets, banner, menu, settings, help and tour; `ui_app.rs` also drives `OcriaApp` end to end with `fake-lit` |
 | Signal test | `tests/termination_signal.rs` raises SIGTERM, SIGINT and SIGHUP inside its own process and checks that the flag is set and the UI is woken (Unix only); a frame test in `src/ui/app.rs` checks that the flag sends `ViewportCommand::Close` |
 | Real `lit` | One test marked `#[ignore]` converts a sample PDF with a real `lit` and model when installed; it skips itself otherwise |
@@ -272,9 +301,17 @@ There is no release automation yet. Binaries are the artifacts of a CI run on th
 
 Calling the CLI keeps the build light, lets the app follow LiteParse updates, and allows tests with a fake engine. Linking the `liteparse` crate would give one binary but a heavy native build (PDFium, ONNX Runtime, Tesseract) and an unverified API. The `Converter` trait isolates the choice, so a later swap does not touch the queue or the UI. Running the ONNX models directly was rejected because it would duplicate LiteParse.
 
+### Why does the app pin the LiteParse version it installs?
+
+The converter passes flags that were checked against the LiteParse 2.26.0 source (`--ocr-backend`, `--max-pages`, `--image-mode` and the others in the table above). A later release could rename or drop one. `LITEPARSE_VERSION` in `src/engine/install.rs` therefore pins the installation with `--version =2.26.0`, and `--locked` makes cargo use the dependency versions that the LiteParse crate published. Raise the constant only after re-checking every flag. The detection accepts a LiteParse of any version that is already on the computer: it checks the help text, not the version.
+
+### Why does the app ask before it runs `cargo install`?
+
+The command downloads and compiles for several minutes and writes into the cargo folders and the caches of the user. The app therefore asks once, shows the command that will run and records the answer in `liteparse_install_asked`; nothing runs without a click, and the banner keeps the button for those who answered **Not now**. The command is fixed: the app builds no shell line, and tests pin both the text shown in the dialog and the arguments that `cargo` receives.
+
 ### How can the tests run without LiteParse or the model?
 
-The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull ocria-nano` and `parse` like `lit` does. A `fake_lit.conf` file next to it picks the help text (LiteParse or LLVM), the model state and the behaviour of the pull; `parse` reacts to the content of its input file (`FAIL`, `SLEEP`, `TREE` which sleeps after starting a grandchild process, `NOOUT`, anything else succeeds). The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Only the optional real-`lit` test needs the real tool.
+The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull ocria-nano` and `parse` like `lit` does. A `fake_lit.conf` file next to it picks the help text (LiteParse or LLVM), the model state and the behaviour of the pull; `parse` reacts to the content of its input file (`FAIL`, `SLEEP`, `TREE` which sleeps after starting a grandchild process, `NOOUT`, anything else succeeds). The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Copied as `cargo`, the same executable answers `install liteparse …` like `cargo install`: it writes its arguments to `cargo_install.args`, prints cargo-like progress, and installs itself as `lit` next to itself; `install=fail` in `fake_lit.conf` makes it fail after 25 lines and `install=sleep` makes it wait with a grandchild process. Only the optional real-`lit` test needs the real tool.
 
 ### How do I add or change a user-facing string?
 
