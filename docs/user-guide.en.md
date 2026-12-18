@@ -32,6 +32,18 @@ There is no installer yet; the app is a single executable file. Choose one way:
 - Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
 - Build it from a clone of the repository: `cargo install --path .`. Ubuntu needs a few system libraries for this; the [technical guide](technical.en.md) lists them.
 
+### Add the app to the Ubuntu applications menu
+
+Optional. From a clone of the repository, with `ocria-nano-desktop` in a folder of your `PATH`:
+
+```
+mkdir -p ~/.local/share/icons ~/.local/share/applications
+cp -r assets/linux/hicolor ~/.local/share/icons/
+cp assets/linux/ocria-nano-desktop.desktop ~/.local/share/applications/
+```
+
+The app then appears in the menu with its icon. On Windows the icon is inside the executable.
+
 ### Install LiteParse
 
 There are two ways.
