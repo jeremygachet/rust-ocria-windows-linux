@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod format;
 pub mod tour;
 
 /// Crate version, as declared in `Cargo.toml`.
