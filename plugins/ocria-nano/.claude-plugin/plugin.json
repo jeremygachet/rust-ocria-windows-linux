@@ -1,6 +1,6 @@
 {
   "name": "ocria-nano",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Convert scanned and digital PDFs to Markdown, text or JSON on your own computer with LiteParse and OCRia-nano.",
   "author": { "name": "jeremygachet" },
   "homepage": "https://github.com/jeremygachet/rust-ocria-windows-linux/blob/main/plugins/ocria-nano/README.md",

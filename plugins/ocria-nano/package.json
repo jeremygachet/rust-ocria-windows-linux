@@ -1,6 +1,6 @@
 {
   "name": "ocria-nano-claude-plugin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Dependencies that Claude Code installs with the ocria-nano plugin",
   "license": "MIT OR Apache-2.0",

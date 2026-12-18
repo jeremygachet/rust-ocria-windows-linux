@@ -17,7 +17,7 @@ function setup(t) {
 function run(args, env = {}) {
   return spawnSync(process.execPath, [script, ...args], {
     encoding: "utf8",
-    env: { ...process.env, OCRIA_LIT: path.join(here, "fake-lit.mjs"), ...env },
+    env: { ...process.env, OCRIA_ENGINE: "", OCRIA_LANG: "", OCRIA_LIT: path.join(here, "fake-lit.mjs"), ...env },
   });
 }
 
@@ -74,7 +74,7 @@ test("names what is missing", () => {
     assert.equal(r.status, 3, mode);
     assert.match(r.stderr, expected);
   }
-  assert.match(run(["--check"]).stdout, /^READY /);
+  assert.match(run(["--check"]).stdout, /^READY ocria-nano /);
 });
 
 test("prefers the lit installed with the plugin to one on the PATH", (t) => {
@@ -93,7 +93,7 @@ test("prefers the lit installed with the plugin to one on the PATH", (t) => {
   delete env.OCRIA_LIT;
   const r = spawnSync(process.execPath, [path.join(scripts, "convert.mjs"), "--check"], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.realpathSync(r.stdout.replace("READY ", "").trim()), fs.realpathSync(path.join(dist, "cli.js")));
+  assert.equal(fs.realpathSync(r.stdout.replace(/^READY \S+ /, "").trim()), fs.realpathSync(path.join(dist, "cli.js")));
 });
 
 test("lit.mjs passes arguments, output and exit code through", (t) => {
@@ -108,8 +108,36 @@ test("lit.mjs passes arguments, output and exit code through", (t) => {
   assert.equal(lit(["models", "list"], { FAKE_LIT: "llvm" }).status, 3);
 });
 
+test("uses Tesseract without the model when asked to", (t) => {
+  const dir = setup(t);
+  const r = run(["--engine", "tesseract", "--lang", "fra+eng", path.join(dir, "a.pdf")], { FAKE_LIT: "no-model" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /, tesseract\)/);
+  const args = fs.readFileSync(path.join(dir, "a.md"), "utf8").split("\n");
+  assert.equal(args[args.indexOf("--ocr-backend") + 1], "tesseract");
+  assert.equal(args[args.indexOf("--ocr-language") + 1], "fra+eng");
+});
+
+test("an administrator can impose the engine and the language", (t) => {
+  const dir = setup(t);
+  const env = { OCRIA_ENGINE: "tesseract", OCRIA_LANG: "fra" };
+  run([path.join(dir, "a.pdf")], env);
+  const args = fs.readFileSync(path.join(dir, "a.md"), "utf8").split("\n");
+  assert.equal(args[args.indexOf("--ocr-backend") + 1], "tesseract");
+  assert.equal(args[args.indexOf("--ocr-language") + 1], "fra");
+  assert.equal(run(["--engine", "ocria-nano", "a.pdf"], env).status, 2);
+  assert.equal(run(["--check"], { OCRIA_ENGINE: "tesseratc" }).status, 2);
+  const pull = spawnSync(process.execPath, [path.join(path.dirname(script), "lit.mjs"), "models", "pull", "ocria-nano"], {
+    encoding: "utf8",
+    env: { ...process.env, ...env, OCRIA_LIT: path.join(here, "fake-lit.mjs") },
+  });
+  assert.equal(pull.status, 2);
+  assert.match(pull.stderr, /organisation/);
+});
+
 test("rejects wrong arguments", () => {
   assert.equal(run([]).status, 2);
   assert.equal(run(["--format", "docx", "a.pdf"]).status, 2);
+  assert.equal(run(["--engine", "other", "a.pdf"]).status, 2);
   assert.equal(run(["--nope", "a.pdf"]).status, 2);
 });

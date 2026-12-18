@@ -12,6 +12,9 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 
 Par défaut, la fenêtre est blanche avec une zone de dépôt bleu clair. Dans le menu (☰), **Réglages**, **Apparence** propose un thème sombre et le thème de votre système d'exploitation.
 
+> [!WARNING]
+> **Vérifiez la licence avant d'utiliser OCRia-nano au travail.** Cette application est gratuite, mais le modèle OCRia-nano qu'elle exécute a [sa propre licence](https://huggingface.co/llamaindex/OCRia-nano/blob/main/LICENSE). Il faut une licence commerciale de [LlamaIndex](https://www.llamaindex.ai/contact) si votre organisation a dépassé 2 millions de dollars de chiffre d'affaires l'an dernier ou a levé plus de 2 millions de dollars et, quelle que soit sa taille, pour proposer un produit concurrent des leurs. L'usage personnel, la recherche et l'évaluation sont gratuits.
+
 ## Que fait OCRia-nano Desktop ?
 
 - Ajout des PDF par glisser-déposer, ou par un clic sur la zone de dépôt, qui ouvre un sélecteur de fichiers à choix multiple.
@@ -116,7 +119,7 @@ L'application a essayé tous les `lit` qu'elle connaît, et aucun n'a affiché �
 
 ### OCRia-nano est-il gratuit pour un usage commercial ?
 
-Cela dépend de votre entreprise. L'application est sous licence MIT OR Apache-2.0 et LiteParse sous Apache-2.0, mais les poids du modèle OCRia-nano ont leur propre licence, fondée sur Open RAIL-M, avec un seuil d'usage commercial annoncé autour de 2 millions de dollars américains. Lisez la licence sur la fiche du modèle OCRia-nano sur Hugging Face avant tout usage en entreprise. L'application ne distribue pas les poids : c'est `lit` qui les télécharge.
+Cela dépend de votre entreprise. L'application est sous licence MIT OR Apache-2.0 et LiteParse sous Apache-2.0, mais les poids du modèle OCRia-nano ont leur propre licence, fondée sur Open RAIL-M, avec un seuil d'usage commercial de 2 millions de dollars américains de chiffre d'affaires ou de financement : voir l'avertissement en haut de cette page. L'application ne distribue pas les poids : c'est `lit` qui les télécharge.
 
 ### Comment convertir un PDF protégé par mot de passe ?
 
