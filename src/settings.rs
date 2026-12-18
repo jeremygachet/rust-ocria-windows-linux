@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-use directories::{ProjectDirs, UserDirs};
+use directories::{BaseDirs, UserDirs};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +73,11 @@ impl Settings {
     /// Clamps numeric values to their range and resets invalid text fields to their defaults.
     pub fn sanitized(self) -> Self {
         Self {
+            destination: if self.destination.as_os_str().is_empty() {
+                default_destination()
+            } else {
+                self.destination
+            },
             parallelism: clamp_to(self.parallelism, &PARALLELISM_RANGE),
             max_files: clamp_to(self.max_files, &MAX_FILES_RANGE),
             ocr_language: if is_valid_ocr_language(&self.ocr_language) {
@@ -95,43 +100,31 @@ impl Settings {
     /// Each field is read on its own, so one invalid value (wrong type, unknown
     /// language, ...) falls back to that field's default and keeps the others.
     pub fn load_from(path: &Path) -> Settings {
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                log::debug!("no settings file at {}: using defaults", path.display());
-                return Settings::default();
-            }
-            Err(e) => {
-                log::warn!(
-                    "cannot read settings {}: {e}; using defaults",
-                    path.display()
-                );
-                return Settings::default();
-            }
-        };
-        let table = match text.parse::<toml::Table>() {
-            Ok(table) => table,
-            Err(e) => {
-                log::warn!(
-                    "invalid settings file {}: {e}; using defaults",
-                    path.display()
-                );
-                return Settings::default();
-            }
-        };
+        read_table(path)
+            .map(|table| Settings::from_table(&table))
+            .unwrap_or_default()
+    }
+
+    /// Builds sanitized settings from a parsed table, field by field.
+    fn from_table(table: &toml::Table) -> Settings {
         let defaults = Settings::default();
         Settings {
-            output_format: field(&table, "output_format").unwrap_or(defaults.output_format),
-            destination: field(&table, "destination").unwrap_or(defaults.destination),
-            parallelism: field(&table, "parallelism").unwrap_or(defaults.parallelism),
-            max_files: field(&table, "max_files").unwrap_or(defaults.max_files),
-            ocr_language: field(&table, "ocr_language").unwrap_or(defaults.ocr_language),
-            target_pages: field(&table, "target_pages").unwrap_or(defaults.target_pages),
+            output_format: field(table, "output_format").unwrap_or(defaults.output_format),
+            destination: field(table, "destination").unwrap_or(defaults.destination),
+            parallelism: count_field(
+                table,
+                "parallelism",
+                &PARALLELISM_RANGE,
+                defaults.parallelism,
+            ),
+            max_files: count_field(table, "max_files", &MAX_FILES_RANGE, defaults.max_files),
+            ocr_language: field(table, "ocr_language").unwrap_or(defaults.ocr_language),
+            target_pages: field(table, "target_pages").unwrap_or(defaults.target_pages),
             // Never read from disk, even if a hand-edited file contains one.
             password: String::new(),
-            lit_path: field(&table, "lit_path"),
-            language: field(&table, "language").unwrap_or(defaults.language),
-            demo_tour_seen: field(&table, "demo_tour_seen").unwrap_or(defaults.demo_tour_seen),
+            lit_path: field(table, "lit_path"),
+            language: field(table, "language").unwrap_or(defaults.language),
+            demo_tour_seen: field(table, "demo_tour_seen").unwrap_or(defaults.demo_tour_seen),
         }
         .sanitized()
     }
@@ -147,8 +140,13 @@ impl Settings {
 
     /// Location of the settings file in the OS config directory, if one can be determined.
     pub fn default_path() -> Option<PathBuf> {
-        ProjectDirs::from("", "", APP_DIR_NAME)
-            .map(|dirs| dirs.config_dir().join(SETTINGS_FILE_NAME))
+        // `BaseDirs`, not `ProjectDirs`: on Windows the latter appends a `config`
+        // folder, while the spec puts the file at `%APPDATA%\ocria-nano-desktop\settings.toml`.
+        BaseDirs::new().map(|dirs| {
+            dirs.config_dir()
+                .join(APP_DIR_NAME)
+                .join(SETTINGS_FILE_NAME)
+        })
     }
 }
 
@@ -178,6 +176,47 @@ fn is_number(s: &str) -> bool {
 
 fn clamp_to(value: usize, range: &RangeInclusive<usize>) -> usize {
     value.clamp(*range.start(), *range.end())
+}
+
+/// Reads and parses the settings file; `None` (after logging) when it is missing, unreadable or corrupt.
+fn read_table(path: &Path) -> Option<toml::Table> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            log::debug!("no settings file at {}: using defaults", path.display());
+            return None;
+        }
+        Err(e) => {
+            log::warn!(
+                "cannot read settings {}: {e}; using defaults",
+                path.display()
+            );
+            return None;
+        }
+    };
+    match text.parse::<toml::Table>() {
+        Ok(table) => Some(table),
+        Err(e) => {
+            log::warn!(
+                "invalid settings file {}: {e}; using defaults",
+                path.display()
+            );
+            None
+        }
+    }
+}
+
+/// Reads a count from the table: a negative value becomes the range minimum,
+/// a wrong type falls back to `default`; the upper bound is applied by `sanitized`.
+fn count_field(
+    table: &toml::Table,
+    key: &str,
+    range: &RangeInclusive<usize>,
+    default: usize,
+) -> usize {
+    field::<i64>(table, key).map_or(default, |n| {
+        usize::try_from(n).map_or(*range.start(), |n| clamp_to(n, range))
+    })
 }
 
 /// Reads one field of the settings table, logging and skipping an invalid value.
@@ -266,6 +305,22 @@ mod tests {
         }
         .sanitized();
         assert_eq!(s.lit_path, None);
+    }
+
+    #[test]
+    fn sanitized_replaces_empty_destination() {
+        let s = Settings {
+            destination: PathBuf::new(),
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(s.destination, default_destination());
+    }
+
+    #[test]
+    fn default_destination_is_never_empty() {
+        assert!(!default_destination().as_os_str().is_empty());
+        assert!(!Settings::default().destination.as_os_str().is_empty());
     }
 
     #[test]
@@ -367,6 +422,25 @@ mod tests {
     }
 
     #[test]
+    fn empty_destination_in_file_gives_default_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "destination = \"\"\nmax_files = 3\n").unwrap();
+        let loaded = Settings::load_from(&path);
+        assert_eq!(loaded.destination, Settings::default().destination);
+        assert_eq!(loaded.max_files, 3);
+    }
+
+    #[test]
+    fn negative_numbers_are_clamped_to_the_range_minimum() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "parallelism = -1\nmax_files = -5\n").unwrap();
+        let loaded = Settings::load_from(&path);
+        assert_eq!((loaded.parallelism, loaded.max_files), (1, 1));
+    }
+
+    #[test]
     fn wrong_types_and_invalid_text_fall_back_field_by_field() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
@@ -401,9 +475,11 @@ mod tests {
                 path.file_name(),
                 Some(std::ffi::OsStr::new("settings.toml"))
             );
-            assert!(
-                path.components()
-                    .any(|c| c.as_os_str() == "ocria-nano-desktop"),
+            // The app folder sits directly in the base config directory, as the
+            // spec says (`%APPDATA%\ocria-nano-desktop\settings.toml` on Windows).
+            assert_eq!(
+                path.parent().and_then(Path::file_name),
+                Some(std::ffi::OsStr::new("ocria-nano-desktop")),
                 "{path:?}"
             );
         }
