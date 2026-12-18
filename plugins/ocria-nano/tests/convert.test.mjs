@@ -80,7 +80,11 @@ test("names what is missing", () => {
 test("prefers the lit installed with the plugin to one on the PATH", (t) => {
   const root = setup(t);
   const scripts = path.join(root, "skills/convert/scripts");
-  fs.cpSync(path.dirname(script), scripts, { recursive: true });
+  // Not fs.cpSync: on Windows, Node 22 does not copy to a path with accents.
+  fs.mkdirSync(scripts, { recursive: true });
+  for (const name of fs.readdirSync(path.dirname(script))) {
+    fs.copyFileSync(path.join(path.dirname(script), name), path.join(scripts, name));
+  }
   const dist = path.join(root, "node_modules/@llamaindex/liteparse/dist");
   fs.mkdirSync(dist, { recursive: true });
   fs.writeFileSync(path.join(dist, "../package.json"), '{"type":"module"}');
