@@ -2,6 +2,8 @@
 
 # OCRia-nano Desktop
 
+<img src="assets/logo.png" alt="Logo d'OCRia-nano Desktop : une page traversée par une ligne de numérisation jaune, avec le symbole Markdown" width="128">
+
 OCRia-nano Desktop est une application de bureau gratuite et locale qui convertit des PDF en Markdown, texte ou JSON avec OCRia-nano de LlamaIndex, sous Windows et Ubuntu.
 
 ![Fenêtre principale d'OCRia-nano Desktop dans le thème clair par défaut : une fenêtre blanche avec une zone de dépôt bleu clair, une liste de formats, un bouton de destination et la liste des fichiers convertis](docs/images/main-window.fr.png)

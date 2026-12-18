@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OCRia-nano Desktop
+Comment=Convert PDFs to Markdown, text or JSON on your computer
+Comment[fr]=Convertir des PDF en Markdown, texte ou JSON sur votre ordinateur
+Exec=ocria-nano-desktop
+Icon=ocria-nano-desktop
+Terminal=false
+Categories=Office;
+Keywords=PDF;OCR;Markdown;
+StartupWMClass=ocria-nano-desktop

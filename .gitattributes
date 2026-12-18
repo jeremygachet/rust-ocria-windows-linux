@@ -1,2 +1,4 @@
 # Keep PDF fixtures byte-exact: a line-ending conversion would break their xref offsets.
 *.pdf binary
+*.png binary
+*.ico binary
