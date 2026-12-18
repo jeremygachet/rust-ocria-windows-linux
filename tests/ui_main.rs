@@ -230,6 +230,42 @@ fn missing_destination_failure_has_no_stderr_section() {
 }
 
 #[test]
+fn a_failure_without_lit_is_explained_in_the_user_language() {
+    for (language, reason) in [
+        (
+            Lang::En,
+            "LiteParse is not available. Check the engine status in the settings.",
+        ),
+        (
+            Lang::Fr,
+            "LiteParse n'est pas disponible. Vérifiez l'état du moteur dans les réglages.",
+        ),
+    ] {
+        let mut m = model(ready(), language);
+        m.state.jobs.push(row(
+            1,
+            "a.pdf",
+            JobState::Failed {
+                error: JobError::Conversion(ConversionError::LitUnavailable),
+            },
+        ));
+        let mut h = harness(m);
+        h.run();
+        h.get_by_label(if language == Lang::En {
+            "Details"
+        } else {
+            "Détails"
+        })
+        .click();
+        h.run();
+        assert!(h.query_by_label(reason).is_some(), "{language:?}");
+        // Nothing untranslated is left to show under the reason.
+        assert!(h.query_by_label("Details from LiteParse").is_none());
+        assert!(h.query_by_label("Détails fournis par LiteParse").is_none());
+    }
+}
+
+#[test]
 fn clear_finished_only_when_something_finished() {
     let mut m = model(ready(), Lang::En);
     m.state.jobs.push(row(1, "a.pdf", JobState::Waiting));
@@ -257,6 +293,34 @@ fn rows_show_their_file_name_and_state() {
     h.run();
     for label in ["waiting.pdf", "⏳ Waiting", "done.pdf", "✔ Done", "done.md"] {
         assert!(h.query_by_label(label).is_some(), "missing label {label:?}");
+    }
+}
+
+#[test]
+fn file_names_line_up_whatever_the_state_of_the_row() {
+    for language in [Lang::En, Lang::Fr] {
+        let mut m = model(ready(), language);
+        let busy = JobState::Converting {
+            output: PathBuf::from("/out/busy.md"),
+        };
+        let failed = JobState::Failed {
+            error: JobError::DestinationMissing,
+        };
+        m.state.jobs.push(row(1, "waiting.pdf", JobState::Waiting));
+        m.state.jobs.push(row(2, "busy.pdf", busy));
+        m.state.jobs.push(row(3, "done.pdf", done("/out/done.md")));
+        m.state.jobs.push(row(4, "failed.pdf", failed));
+        let mut h = harness(m);
+        h.run_steps(3);
+
+        let starts: Vec<f32> = ["waiting.pdf", "busy.pdf", "done.pdf", "failed.pdf"]
+            .into_iter()
+            .map(|name| h.get_by_label(name).rect().min.x)
+            .collect();
+        assert!(
+            starts.iter().all(|x| (x - starts[0]).abs() < 0.5),
+            "{language:?}: the names start at {starts:?}"
+        );
     }
 }
 
@@ -366,6 +430,57 @@ fn dropped_files_become_an_add_files_action() {
         PathBuf::from("/in/a.pdf"),
         PathBuf::from("/in/b.pdf"),
     ])));
+}
+
+/// Whether the last frame painted a filled rectangle the size of the drop zone: its highlight.
+fn drop_zone_highlighted(harness: &Harness<'static, Frame>) -> bool {
+    let zone = harness
+        .state()
+        .0
+        .highlights
+        .drop_zone
+        .expect("the drop zone is drawn");
+    harness.output().shapes.iter().any(|clipped| {
+        matches!(
+            &clipped.shape,
+            egui::Shape::Rect(rect) if rect.rect == zone && rect.fill != egui::Color32::TRANSPARENT
+        )
+    })
+}
+
+fn hover_a_file(harness: &mut Harness<'static, Frame>) {
+    harness.input_mut().hovered_files.push(egui::HoveredFile {
+        path: Some(PathBuf::from("/in/a.pdf")),
+        mime: String::new(),
+    });
+}
+
+#[test]
+fn a_file_dragged_over_the_window_highlights_the_drop_zone() {
+    let mut h = harness(model(ready(), Lang::En));
+    h.run();
+    assert!(!drop_zone_highlighted(&h));
+
+    // egui keeps repainting while a file hovers, so the layout never "settles".
+    hover_a_file(&mut h);
+    h.run_steps(3);
+    assert!(drop_zone_highlighted(&h));
+
+    // The file leaves the window.
+    h.input_mut().hovered_files.clear();
+    h.run();
+    assert!(!drop_zone_highlighted(&h));
+}
+
+#[test]
+fn no_highlight_for_a_hovering_file_while_the_tour_is_open() {
+    let mut m = model(ready(), Lang::En);
+    m.tour = Some((Tour::default(), Instant::now()));
+    let mut h = harness(m);
+    h.run();
+    hover_a_file(&mut h);
+    h.run_steps(3);
+    assert!(!drop_zone_highlighted(&h));
 }
 
 #[test]

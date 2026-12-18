@@ -56,7 +56,9 @@ results go, get the files. Everything stays on the user's machine.
 ## 3. Constraints
 
 - Language: Rust (stable, edition 2024). Code and comments in English.
-- GUI: **egui / eframe** (decided by the user). Native file dialogs via `rfd`.
+- GUI: **egui / eframe** (decided by the user). Native file dialogs via `rfd`,
+  opened as children of the app window (in front of it, and modal where the
+  platform supports it).
 - Conversion engine: the external `lit` CLI (decided, approach A).
 - Process: TDD (red → green → refactor), DRY, KISS, `cargo fmt`,
   `cargo clippy -- -D warnings`, CI on Ubuntu and Windows.
@@ -163,6 +165,9 @@ results go, get the files. Everything stays on the user's machine.
   not, model installed or not, with the "Install model" action.
 - Changing parallelism takes effect for the next job that starts; running
   jobs are not interrupted.
+- An edit is saved when it ends (mouse released after a drag, field left,
+  Enter pressed; a tick box or the language list at once), not on every frame
+  of a drag or every keystroke.
 
 ## 6a. Help
 
@@ -189,7 +194,8 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
      read or written.
 - Finishing or skipping sets `demo_tour_seen = true` and saves the settings.
   The simulated rows disappear when the tour ends and never mix with real
-  jobs. Real drops are ignored while the tour is open.
+  jobs. Real drops are ignored while the tour is open, and so is every
+  other action of the window, keyboard included: only the tour buttons act.
 - Works even when `lit` or the model is missing (the tour shows the normal
   drop zone during its steps).
 

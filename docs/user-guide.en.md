@@ -72,7 +72,7 @@ On the first launch, a tour with four steps dims the window except for one eleme
 | 3 | Destination button | Pick the folder where results are written. |
 | 4 | Menu button (☰) | Settings, help and this tour live here. |
 
-During step 4 the file list shows three sample rows, `report.pdf`, `invoice.pdf` and `scan.pdf`, going from Waiting to Converting to Done on a timer that restarts every five seconds. The tour is a simulation: it starts no process and reads or writes no file. It works even when `lit` or the model is missing. Real drops are ignored while it is open.
+During step 4 the file list shows three sample rows, `report.pdf`, `invoice.pdf` and `scan.pdf`, going from Waiting to Converting to Done on a timer that restarts every five seconds. The tour is a simulation: it starts no process and reads or writes no file. It works even when `lit` or the model is missing. While it is open, real drops are ignored and the rest of the window does not react, to the keyboard either: only the buttons of the tour work.
 
 Finishing or skipping the tour records that you have seen it. To replay it, open the menu (☰) and choose **Show demo**.
 
@@ -132,7 +132,7 @@ Running conversions stop, partial output files are deleted and waiting files are
 
 ## What can I change in the settings?
 
-Most settings are in the Settings window: open the menu (☰), then **Settings**. The output format and the destination folder are on the main screen. Changes are saved as soon as you make them. A text field with an invalid value shows "Invalid value" in red and keeps its previous value.
+Most settings are in the Settings window: open the menu (☰), then **Settings**. The output format and the destination folder are on the main screen. Changes are saved as soon as you finish them: when you release the mouse after dragging a number, leave a field or press Enter. The window shows what you type in the meantime. A tick box or the language list is saved at once. A text field with an invalid value shows "Invalid value" in red and keeps its previous value.
 
 | Setting | Where | Default | Allowed values | Saved |
 |---|---|---|---|---|

@@ -87,6 +87,8 @@ pub enum Msg {
     ErrSpawn,
     ErrExit,
     ErrMissingOutput,
+    ErrLitUnavailable,
+    InstallThreadFailed,
     ErrorDetailsHeading,
     SettingsTitle,
     SetParallelism,
@@ -149,10 +151,10 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::StateFailed => ("Failed", "Échec"),
         Msg::ShowDetails => ("Details", "Détails"),
         Msg::OpenFolder => ("Open folder", "Ouvrir le dossier"),
-        Msg::ClearFinished => ("Clear finished", "Effacer les terminés"),
+        Msg::ClearFinished => ("Clear finished", "Effacer les fichiers terminés"),
         Msg::MenuSettings => ("Settings", "Réglages"),
         Msg::MenuHelp => ("Help", "Aide"),
-        Msg::MenuDemo => ("Show demo", "Afficher la démo"),
+        Msg::MenuDemo => ("Show demo", "Visite guidée"),
         Msg::EngineChecking => ("Checking LiteParse…", "Vérification de LiteParse…"),
         Msg::LitMissingTitle => (
             "LiteParse (`lit`) was not found",
@@ -203,6 +205,14 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
             "LiteParse finished without writing the output file.",
             "LiteParse s'est terminé sans écrire le fichier de sortie.",
         ),
+        Msg::ErrLitUnavailable => (
+            "LiteParse is not available. Check the engine status in the settings.",
+            "LiteParse n'est pas disponible. Vérifiez l'état du moteur dans les réglages.",
+        ),
+        Msg::InstallThreadFailed => (
+            "The download could not be started.",
+            "Le téléchargement n'a pas pu démarrer.",
+        ),
         Msg::ErrorDetailsHeading => ("Details from LiteParse", "Détails fournis par LiteParse"),
         Msg::SettingsTitle => ("Settings", "Réglages"),
         Msg::SetParallelism => ("Parallel conversions", "Conversions en parallèle"),
@@ -211,7 +221,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::SetTargetPages => ("Pages to convert", "Pages à convertir"),
         Msg::SetTargetPagesHint => (
             "Empty = all pages. Example: 1-5,10",
-            "Vide = toutes les pages. Exemple : 1-5,10",
+            "Vide = toutes les pages. Exemple : 1-5,10",
         ),
         Msg::SetPassword => ("PDF password", "Mot de passe du PDF"),
         Msg::SetPasswordHint => (
@@ -239,7 +249,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              were added, two at a time by default. Everything runs on this computer, and no \
              document is sent over the network.",
             "Déposez un ou plusieurs PDF sur la fenêtre, ou cliquez sur la zone de dépôt pour \
-             les choisir. Choisissez d'abord le format de sortie et le dossier de destination : \
+             les choisir. Choisissez d'abord le format de sortie et le dossier de destination : \
              ils s'appliquent aux fichiers ajoutés ensuite. La conversion démarre aussitôt, dans \
              l'ordre d'ajout, deux fichiers à la fois par défaut. Tout s'exécute sur cet \
              ordinateur, et aucun document n'est envoyé sur le réseau.",
@@ -254,11 +264,11 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              The OCRia-nano model is downloaded once (about 90 MB). Click \"Install the \
              OCRia-nano model\" in the app, or run `lit models pull ocria-nano` in a terminal. \
              This is the only download: afterwards, conversions work offline.",
-            "L'application a besoin de LiteParse et de sa commande `lit` : installez-le avec \
+            "L'application a besoin de LiteParse et de sa commande `lit` : installez-le avec \
              `cargo install liteparse`.\n\
              Le modèle OCRia-nano se télécharge une seule fois (environ 90 Mo). Cliquez sur \
-             « Installer le modèle OCRia-nano » dans l'application, ou lancez \
-             `lit models pull ocria-nano` dans un terminal. C'est le seul téléchargement : \
+             « Installer le modèle OCRia-nano » dans l'application, ou lancez \
+             `lit models pull ocria-nano` dans un terminal. C'est le seul téléchargement : \
              ensuite, les conversions fonctionnent hors connexion.",
         ),
         Msg::HelpFormatsTitle => ("Output formats", "Formats de sortie"),
@@ -266,9 +276,9 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
             "Markdown: structured text with headings and tables. This is the default.\n\
              Text: plain text, without formatting.\n\
              JSON: the text together with its position on the page.",
-            "Markdown : texte structuré, avec titres et tableaux. C'est le format par défaut.\n\
-             Texte : texte brut, sans mise en forme.\n\
-             JSON : le texte accompagné de sa position dans la page.",
+            "Markdown : texte structuré, avec titres et tableaux. C'est le format par défaut.\n\
+             Texte : texte brut, sans mise en forme.\n\
+             JSON : le texte accompagné de sa position dans la page.",
         ),
         Msg::HelpSettingsTitle => ("Settings explained", "Les réglages en détail"),
         Msg::HelpSettingsBody => (
@@ -289,22 +299,22 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              Language: English or Français, applied immediately.\n\
              Changes apply to the files you add afterwards. The number of parallel conversions \
              applies from the next file that starts.",
-            "Format : Markdown, Texte ou JSON.\n\
-             Destination : le dossier où les résultats sont enregistrés. Un fichier existant \
-             n'est jamais écrasé : un numéro est ajouté au nom, par exemple rapport (1).md.\n\
-             Conversions en parallèle : nombre de PDF convertis en même temps, de 1 à 16 \
+            "Format : Markdown, Texte ou JSON.\n\
+             Destination : le dossier où les résultats sont enregistrés. Un fichier existant \
+             n'est jamais écrasé : un numéro est ajouté au nom, par exemple rapport (1).md.\n\
+             Conversions en parallèle : nombre de PDF convertis en même temps, de 1 à 16 \
              (2 par défaut).\n\
-             Nombre maximal de PDF à la fois : nombre de PDF pouvant attendre ou être convertis \
+             Nombre maximal de PDF à la fois : nombre de PDF pouvant attendre ou être convertis \
              ensemble, de 1 à 500 (10 par défaut).\n\
-             Langue de l'OCR : le code de langue transmis à LiteParse (eng par défaut). \
-             OCRia-nano choisit lui-même l'écriture de chaque ligne : cette valeur n'a pour \
+             Langue de l'OCR : le code de langue transmis à LiteParse (eng par défaut). \
+             OCRia-nano choisit lui-même l'écriture de chaque ligne : cette valeur n'a pour \
              l'instant aucun effet sur le résultat.\n\
-             Pages à convertir : vide pour toutes les pages, ou une liste comme 1-5,10.\n\
-             Mot de passe du PDF : sert pour les PDF protégés par mot de passe. Conservé en \
+             Pages à convertir : vide pour toutes les pages, ou une liste comme 1-5,10.\n\
+             Mot de passe du PDF : sert pour les PDF protégés par mot de passe. Conservé en \
              mémoire uniquement, jamais enregistré.\n\
-             Exécutable LiteParse : laissez « Automatique » pour trouver `lit` dans le PATH, ou \
+             Exécutable LiteParse : laissez « Automatique » pour trouver `lit` dans le PATH, ou \
              indiquez son emplacement.\n\
-             Langue : English ou Français, appliquée immédiatement.\n\
+             Langue : English ou Français, appliquée immédiatement.\n\
              Les modifications s'appliquent aux fichiers ajoutés ensuite. Le nombre de \
              conversions en parallèle s'applique dès le prochain fichier lancé.",
         ),
@@ -320,15 +330,15 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              again.\n\
              A conversion failed: open the details of the failed file to read the message from \
              LiteParse.",
-            "LiteParse (`lit`) est introuvable : installez-le avec `cargo install liteparse`, ou \
+            "LiteParse (`lit`) est introuvable : installez-le avec `cargo install liteparse`, ou \
              indiquez son emplacement dans les réglages. Si l'application signale que le `lit` \
-             trouvé n'est pas LiteParse, indiquez l'emplacement de LiteParse dans les réglages : \
+             trouvé n'est pas LiteParse, indiquez l'emplacement de LiteParse dans les réglages : \
              sous Ubuntu, LLVM fournit un outil sans rapport qui porte le même nom.\n\
-             Le modèle OCRia-nano n'est pas installé : cliquez sur « Installer le modèle \
-             OCRia-nano ». Une connexion à Internet n'est nécessaire que cette fois-là.\n\
-             Un PDF est protégé par mot de passe : saisissez son mot de passe dans les réglages, \
+             Le modèle OCRia-nano n'est pas installé : cliquez sur « Installer le modèle \
+             OCRia-nano ». Une connexion à Internet n'est nécessaire que cette fois-là.\n\
+             Un PDF est protégé par mot de passe : saisissez son mot de passe dans les réglages, \
              puis ajoutez de nouveau le fichier.\n\
-             Une conversion a échoué : ouvrez les détails du fichier en échec pour lire le \
+             Une conversion a échoué : ouvrez les détails du fichier en échec pour lire le \
              message de LiteParse (en anglais).",
         ),
         Msg::TourDropZone => (
@@ -345,7 +355,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         ),
         Msg::TourMenu => (
             "Settings, help and this tour live here.",
-            "Les réglages, l'aide et cette visite se trouvent ici.",
+            "Les réglages, l'aide et cette visite guidée se trouvent ici.",
         ),
         Msg::TourBack => ("Back", "Précédent"),
         Msg::TourNext => ("Next", "Suivant"),
@@ -406,7 +416,7 @@ pub fn ignored_summary(lang: Lang, not_pdf: usize, duplicates: usize, over_limit
             noun(lang, total, "file", "files")
         ),
         Lang::Fr => format!(
-            "{total} {} {} : {reasons}",
+            "{total} {} {} : {reasons}",
             noun(lang, total, "fichier", "fichiers"),
             noun(lang, total, "ignoré", "ignorés")
         ),
@@ -484,11 +494,11 @@ mod tests {
     fn ignored_summary_in_french() {
         assert_eq!(
             ignored_summary(Lang::Fr, 2, 0, 1),
-            "3 fichiers ignorés : 2 non PDF, 1 au-delà de la limite"
+            "3 fichiers ignorés\u{a0}: 2 non PDF, 1 au-delà de la limite"
         );
         assert_eq!(
             ignored_summary(Lang::Fr, 0, 1, 0),
-            "1 fichier ignoré : 1 déjà dans la liste"
+            "1 fichier ignoré\u{a0}: 1 déjà dans la liste"
         );
     }
 
@@ -576,6 +586,8 @@ mod tests {
         Msg::ErrSpawn,
         Msg::ErrExit,
         Msg::ErrMissingOutput,
+        Msg::ErrLitUnavailable,
+        Msg::InstallThreadFailed,
         Msg::ErrorDetailsHeading,
         Msg::SettingsTitle,
         Msg::SetParallelism,
@@ -650,6 +662,41 @@ mod tests {
                 "{lang:?}"
             );
         }
+    }
+
+    #[test]
+    fn french_punctuation_never_starts_a_line() {
+        // French sets ':' ';' '?' '!' and the inside of « » apart by a space that must not break.
+        let breaking = [" :", " ;", " ?", " !", "« ", " »"];
+        let mut texts: Vec<String> = ALL_MSGS
+            .iter()
+            .map(|&m| t(Lang::Fr, m).to_owned())
+            .collect();
+        texts.push(ignored_summary(Lang::Fr, 1, 1, 1));
+        for text in texts {
+            for bad in breaking {
+                assert!(!text.contains(bad), "{bad:?} breaks a line in {text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_non_breaking_space_is_used_where_french_needs_it() {
+        let fr = |m| t(Lang::Fr, m);
+        assert!(fr(Msg::SetTargetPagesHint).contains("Exemple\u{a0}: 1-5,10"));
+        assert!(fr(Msg::HelpInstallBody).contains("«\u{a0}Installer le modèle OCRia-nano\u{a0}»"));
+    }
+
+    #[test]
+    fn exact_french_wording_of_the_tour_and_of_the_list() {
+        let fr = |m| t(Lang::Fr, m);
+        // One term for the tour, in the menu, in its last step and in the guide.
+        assert_eq!(fr(Msg::MenuDemo), "Visite guidée");
+        assert_eq!(
+            fr(Msg::TourMenu),
+            "Les réglages, l'aide et cette visite guidée se trouvent ici."
+        );
+        assert_eq!(fr(Msg::ClearFinished), "Effacer les fichiers terminés");
     }
 
     #[test]

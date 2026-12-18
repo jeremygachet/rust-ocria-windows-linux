@@ -146,15 +146,23 @@ let (en, fr) = match msg { /* every Msg variant */ };
 match lang { Lang::En => en, Lang::Fr => fr }
 ```
 
-A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading.
+A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading. The app's own errors have a message of their own: `ConversionError::LitUnavailable` (no `lit` known when a job starts) is translated by the job list, and so is the failure to start the download thread.
 
 ## How are settings stored?
 
 `Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored. Saving writes `settings.toml.tmp` next to the file and renames it over `settings.toml`, so a crash in the middle of a save cannot leave a truncated file (which would load as the defaults).
 
+The settings window reports `UiAction::SettingsChanged` when an edit ends, not on every frame of a drag or every keystroke: when the mouse button is released, when a field loses the focus or Enter is pressed, and at once for a tick box or the language list. A valid text typed before an invalid ending is saved when the field is left. `OcriaApp` then writes the file, passes the new parallelism to the queue and checks `lit` again if its path changed.
+
+## How do the file dialogs open?
+
+The native dialogs of `rfd` block until they close, so each one runs on a thread of its own and answers through the channel of `OcriaApp`; one dialog is open at a time. `eframe::App::ui` receives the window as `eframe::Frame` and builds an empty `rfd::FileDialog` with `set_parent(&frame)` on every frame; each picker starts from a copy of it, so the dialog is a child of the app window: it opens in front of it and, where the platform has modal dialogs, blocks the window while it is open. `rfd` implements `Send` for `FileDialog`, so the crate needs no `unsafe`. `rfd` uses the parent on Windows and macOS and, on Linux, through the XDG desktop portal (the app asks for X11 when `DISPLAY` is set, so the handle is an X11 window).
+
 ## How does the demo tour work?
 
 `src/tour.rs` is pure. `Tour` steps through four `TourStep` values (drop zone, format, destination, menu) with `Next`, `Back` and `Skip`. `simulated_states(elapsed)` returns the state of the three sample rows within a 5000 ms cycle. The overlay in `src/ui/tour_overlay.rs` only draws; it needs no process, file or network.
+
+The overlay swallows the pointer only, so Tab and Enter could still activate the widgets under it. `OcriaApp::dispatch` therefore ignores every `UiAction` except `Tour(..)` and `StartTour` while the tour is open, and `add_files` refuses real files for the same reason.
 
 ## How do I build the app?
 

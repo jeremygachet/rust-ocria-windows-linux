@@ -88,7 +88,7 @@ lit parse <entrée> --format <markdown|text|json> -o <sortie>
 | `--ocr-backend ocria-nano` | Toujours transmis ; les conversions fonctionnent donc hors ligne une fois le modèle installé |
 | `--ocr-language` | Réglage `ocr_language`, `eng` par défaut. LiteParse 2.26.0 l'ignore avec le moteur OCRia-nano, qui choisit lui-même l'écriture de chaque ligne. |
 | `--target-pages` | Transmis seulement si le réglage n'est pas vide |
-| `--password=<valeur>` | Transmis seulement si un mot de passe est défini, en un seul argument `--password=<valeur>` : l'analyseur d'options de `lit` lit une valeur séparée qui commence par `-` comme une option inconnue |
+| `--password=<valeur>` | Transmis seulement si un mot de passe est défini, en un seul argument `--password=<valeur>` : l'analyseur d'options de `lit` lit une valeur séparée qui commence par `-` comme une option inconnue |
 | `-q` | Mode silencieux |
 
 L'application ne transmet jamais `--extract-images` : `lit` n'écrit donc que le fichier de sortie demandé. Ces options ont été vérifiées dans le code source de LiteParse 2.26.0 (`src/main.rs` et `src/models.rs` du crate `liteparse`).
@@ -146,15 +146,23 @@ let (en, fr) = match msg { /* chaque variante de Msg */ };
 match lang { Lang::En => en, Lang::Fr => fr }
 ```
 
-Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les messages qui portent des valeurs passent par de petites fonctions comme `up_to_files`, `ignored_summary`, `tour_counter` et `lit_found`. La langue initiale vient de la langue du système, lue par le crate `sys-locale` : une valeur égale à `fr`, ou commençant par `fr-` ou `fr_`, sans tenir compte de la casse, donne le français ; tout le reste donne l'anglais. La fenêtre des réglages change la langue à chaud. Les erreurs issues de `lit` s'affichent telles quelles, en anglais, sous un titre traduit.
+Une nouvelle variante de `Msg` sans les deux traductions ne compile pas. Les messages qui portent des valeurs passent par de petites fonctions comme `up_to_files`, `ignored_summary`, `tour_counter` et `lit_found`. La langue initiale vient de la langue du système, lue par le crate `sys-locale` : une valeur égale à `fr`, ou commençant par `fr-` ou `fr_`, sans tenir compte de la casse, donne le français ; tout le reste donne l'anglais. La fenêtre des réglages change la langue à chaud. Les erreurs issues de `lit` s'affichent telles quelles, en anglais, sous un titre traduit. Les erreurs propres à l'application ont leur message : `ConversionError::LitUnavailable` (aucun `lit` connu au démarrage d'un job) est traduite par la liste des fichiers, de même que l'échec du démarrage du thread de téléchargement.
 
 ## Comment les réglages sont-ils stockés ?
 
 `Settings` est sérialisé en TOML dans `<dossier de configuration>/ocria-nano-desktop/settings.toml`, où `<dossier de configuration>` vient de `directories::BaseDirs::config_dir()` (`~/.config` sous Linux, `%APPDATA%` sous Windows). Le chargement n'échoue jamais : il lit le fichier dans une `toml::Table`, interprète chaque champ séparément avec repli sur la valeur par défaut, puis appelle `sanitized()` pour borner les plages. Une valeur de `language` invalide ne réinitialise donc pas `parallelism`. Le champ du mot de passe porte `#[serde(skip)]` : il n'atteint jamais le fichier, et un mot de passe trouvé dans un fichier modifié à la main est ignoré. L'enregistrement écrit `settings.toml.tmp` à côté du fichier puis le renomme en `settings.toml` : un arrêt brutal au milieu d'une sauvegarde ne peut donc pas laisser un fichier tronqué (qui serait chargé comme les valeurs par défaut).
 
+La fenêtre des réglages ne signale pas chaque image d'un glissement ni chaque frappe : `UiAction::SettingsChanged` est émis quand une modification se termine, c'est-à-dire quand le bouton de la souris est relâché, quand un champ perd le focus ou que Entrée est pressée, et aussitôt pour une case à cocher ou la liste des langues. Un texte valide suivi d'une fin invalide est enregistré quand on quitte le champ. `OcriaApp` écrit alors le fichier, transmet le nouveau parallélisme à la file d'attente et revérifie `lit` si son chemin a changé.
+
+## Comment les boîtes de dialogue de fichiers s'ouvrent-elles ?
+
+Les boîtes de dialogue natives de `rfd` bloquent jusqu'à leur fermeture : chacune s'exécute donc sur son propre thread et répond par le canal d'`OcriaApp` ; une seule boîte est ouverte à la fois. `eframe::App::ui` reçoit la fenêtre sous la forme d'un `eframe::Frame` et construit, à chaque image, un `rfd::FileDialog` vide avec `set_parent(&frame)` ; chaque sélecteur part d'une copie de cette boîte, qui est donc l'enfant de la fenêtre de l'application : elle s'ouvre devant elle et, là où la plateforme connaît les boîtes modales, la bloque tant qu'elle est ouverte. `rfd` implémente `Send` pour `FileDialog`, si bien que le crate n'a besoin d'aucun `unsafe`. `rfd` utilise le parent sous Windows et macOS et, sous Linux, par le portail de bureau XDG (l'application demande X11 quand `DISPLAY` est défini : le handle est donc une fenêtre X11).
+
 ## Comment fonctionne la visite guidée ?
 
 `src/tour.rs` est pur. `Tour` parcourt quatre valeurs `TourStep` (zone de dépôt, format, destination, menu) avec `Next`, `Back` et `Skip`. `simulated_states(elapsed)` renvoie l'état des trois lignes d'exemple au sein d'un cycle de 5000 ms. La surcouche de `src/ui/tour_overlay.rs` ne fait que dessiner ; elle n'a besoin d'aucun processus, fichier ou réseau.
+
+La surcouche n'arrête que le pointeur : Tab et Entrée pourraient donc encore activer les widgets placés dessous. `OcriaApp::dispatch` ignore par conséquent toute `UiAction` sauf `Tour(..)` et `StartTour` tant que la visite guidée est ouverte, et `add_files` refuse aussi les fichiers réels pour la même raison.
 
 ## Comment compiler l'application ?
 
@@ -189,7 +197,7 @@ Le dépôt définit un alias Cargo dans `.cargo/config.toml` : `cargo t` exécu
 | Tests de la file | Un `Converter` factice prouve l'ordre FIFO, le plafond de parallélisme, l'isolation des échecs, la réservation des noms, l'annulation et les changements de parallélisme à chaud |
 | Tests de `LitConverter` | Le binaire `fake-lit` écrit la sortie, échoue sur demande ou attend ; les tests vérifient les chemins Unicode, les 20 dernières lignes d'erreur, la sortie manquante, les erreurs de lancement et l'annulation en moins de 2 secondes |
 | Tests de la mise en place | Détection de `lit`, imitation du `lit` de LLVM, états du modèle et téléchargement |
-| Tests d'interface | `egui_kittest` affiche `show` à partir d'un `UiModel` et contrôle les widgets, le bandeau, le menu, les réglages, l'aide et la visite ; `ui_app.rs` pilote aussi `OcriaApp` de bout en bout avec `fake-lit` |
+| Tests d'interface | `egui_kittest` affiche `show` à partir d'un `UiModel` et contrôle les widgets, le bandeau, le menu, les réglages, l'aide et la visite guidée ; `ui_app.rs` pilote aussi `OcriaApp` de bout en bout avec `fake-lit` |
 | `lit` réel | Un test marqué `#[ignore]` convertit un PDF d'exemple avec un vrai `lit` et le modèle s'ils sont installés ; sinon il s'ignore lui-même |
 
 `fake-lit` est compilé depuis `src/bin/fake_lit.rs` et n'est jamais distribué. `tests/support/mod.rs` le copie dans un dossier temporaire sous le nom `lit`, à côté d'un fichier `fake_lit.conf` qui choisit son comportement. Pour lancer le test de conversion réelle sur une machine où `lit` et le modèle sont installés : `cargo t -- --ignored`.

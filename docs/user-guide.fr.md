@@ -63,22 +63,22 @@ Tant qu'un bandeau est affiché, l'application n'accepte aucun fichier. Les deux
 
 ### Que contient la visite guidée ?
 
-Au premier lancement, une visite en quatre étapes assombrit la fenêtre, à l'exception d'un élément mis en évidence, et affiche une courte bulle d'explication. Le compteur va de `1 / 4` à `4 / 4`. **Précédent** et **Suivant** passent d'une étape à l'autre, **Passer** ferme la visite, et **Terminer** remplace **Suivant** à la dernière étape.
+Au premier lancement, une visite guidée en quatre étapes assombrit la fenêtre, à l'exception d'un élément mis en évidence, et affiche une courte bulle d'explication. Le compteur va de `1 / 4` à `4 / 4`. **Précédent** et **Suivant** passent d'une étape à l'autre, **Passer** ferme la visite guidée, et **Terminer** remplace **Suivant** à la dernière étape.
 
 | Étape | Élément mis en évidence | Bulle |
 |---|---|---|
 | 1 | Zone de dépôt | Déposez vos PDF ici, ou cliquez pour les choisir. |
 | 2 | Liste des formats | Choisissez Markdown, Texte ou JSON. |
 | 3 | Bouton de destination | Choisissez le dossier où les résultats sont enregistrés. |
-| 4 | Bouton de menu (☰) | Les réglages, l'aide et cette visite se trouvent ici. |
+| 4 | Bouton de menu (☰) | Les réglages, l'aide et cette visite guidée se trouvent ici. |
 
-À l'étape 4, la liste des fichiers montre trois lignes d'exemple, `report.pdf`, `invoice.pdf` et `scan.pdf`, qui passent de « En attente » à « Conversion en cours… » puis à « Terminé » selon une minuterie qui repart toutes les cinq secondes. La visite est une simulation : elle ne lance aucun processus et ne lit ni n'écrit aucun fichier. Elle fonctionne même quand `lit` ou le modèle manque. Les dépôts réels sont ignorés tant qu'elle est ouverte.
+À l'étape 4, la liste des fichiers montre trois lignes d'exemple, `report.pdf`, `invoice.pdf` et `scan.pdf`, qui passent de « En attente » à « Conversion en cours… » puis à « Terminé » selon une minuterie qui repart toutes les cinq secondes. La visite guidée est une simulation : elle ne lance aucun processus et ne lit ni n'écrit aucun fichier. Elle fonctionne même quand `lit` ou le modèle manque. Tant qu'elle est ouverte, les dépôts réels sont ignorés et le reste de la fenêtre ne réagit plus, clavier compris : seuls les boutons de la visite guidée fonctionnent.
 
-Terminer ou passer la visite l'enregistre comme vue. Pour la revoir, ouvrez le menu (☰) et choisissez **Afficher la démo**.
+Terminer ou passer la visite guidée l'enregistre comme vue. Pour la revoir, ouvrez le menu (☰) et choisissez **Visite guidée**.
 
 ## Visite guidée et aide : comment les ouvrir ?
 
-Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrées : **Réglages**, **Aide** et **Afficher la démo**. **Afficher la démo** relance la visite guidée depuis sa première étape, que vous l'ayez déjà vue ou non. **Aide** ouvre une fenêtre redimensionnable, dans la langue de l'interface, avec cinq sections repliables : « Fonctionnement », « Installer LiteParse et le modèle », « Formats de sortie », « Les réglages en détail » et « Dépannage ». Ce texte est une version condensée de ce guide, intégrée à l'application : il fonctionne hors ligne. Le lien **Lire le guide d'utilisation complet**, en bas de la fenêtre, ouvre ce guide sur GitHub dans la même langue. Lancer la visite ferme les fenêtres Réglages et Aide, afin qu'elles ne masquent pas les éléments désignés.
+Le bouton de menu (☰), en haut à droite de la fenêtre, propose trois entrées : **Réglages**, **Aide** et **Visite guidée**. **Visite guidée** relance la visite guidée depuis sa première étape, que vous l'ayez déjà vue ou non. **Aide** ouvre une fenêtre redimensionnable, dans la langue de l'interface, avec cinq sections repliables : « Fonctionnement », « Installer LiteParse et le modèle », « Formats de sortie », « Les réglages en détail » et « Dépannage ». Ce texte est une version condensée de ce guide, intégrée à l'application : il fonctionne hors ligne. Le lien **Lire le guide d'utilisation complet**, en bas de la fenêtre, ouvre ce guide sur GitHub dans la même langue. Lancer la visite guidée ferme les fenêtres Réglages et Aide, afin qu'elles ne masquent pas les éléments désignés.
 
 ## Comment convertir des PDF ?
 
@@ -98,7 +98,7 @@ Chaque fichier occupe une ligne :
 | Terminé | Le fichier de sortie est écrit. La ligne affiche son nom et un bouton 📂 dont l'infobulle indique **Ouvrir le dossier**. |
 | Échec | La conversion n'est pas allée au bout. **Détails** déplie la cause : un message traduit, le titre « Détails fournis par LiteParse » et les 20 dernières lignes écrites par `lit` sur sa sortie d'erreur, en anglais. |
 
-**Effacer les terminés** apparaît dès qu'au moins une ligne est terminée ou en échec, et supprime ces lignes.
+**Effacer les fichiers terminés** apparaît dès qu'au moins une ligne est terminée ou en échec, et supprime ces lignes.
 
 ### Dans quel ordre les fichiers sont-ils convertis ?
 
@@ -132,7 +132,7 @@ Les conversions en cours s'arrêtent, les fichiers de sortie incomplets sont sup
 
 ## Que puis-je modifier dans les réglages ?
 
-La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le menu (☰), puis **Réglages**. Le format de sortie et le dossier de destination se règlent sur l'écran principal. Les modifications sont enregistrées dès que vous les faites. Un champ de texte à la valeur invalide affiche « Valeur invalide » en rouge et conserve sa valeur précédente.
+La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le menu (☰), puis **Réglages**. Le format de sortie et le dossier de destination se règlent sur l'écran principal. Les modifications sont enregistrées dès que vous avez terminé : quand vous relâchez la souris après avoir fait glisser un nombre, quittez un champ ou appuyez sur Entrée. En attendant, la fenêtre affiche ce que vous saisissez. Une case à cocher ou la liste des langues s'enregistre aussitôt. Un champ de texte à la valeur invalide affiche « Valeur invalide » en rouge et conserve sa valeur précédente.
 
 | Réglage | Où | Valeur par défaut | Valeurs autorisées | Enregistré |
 |---|---|---|---|---|
@@ -145,7 +145,7 @@ La plupart des réglages se trouvent dans la fenêtre Réglages : ouvrez le men
 | Mot de passe du PDF | Fenêtre Réglages | Vide | Tout texte | Non, en mémoire seulement |
 | Exécutable LiteParse | Fenêtre Réglages | Automatique (`PATH`) | Un fichier existant | Oui |
 | Langue | Fenêtre Réglages | Langue du système si c'est le français, sinon l'anglais | English, Français | Oui |
-| Visite guidée déjà vue | Définie à la fin de la visite | Non | Absent de la fenêtre | Oui |
+| Visite guidée déjà vue | Définie à la fin de la visite guidée | Non | Absent de la fenêtre | Oui |
 
 La fenêtre Réglages affiche aussi l'état du moteur, sous le titre « Moteur » : « LiteParse détecté (version 2.26.0) » et « Modèle OCRia-nano installé » quand tout va bien, sinon le même message et le même bouton que les bandeaux ci-dessus, bouton d'installation compris. Changer la langue modifie aussitôt les libellés de l'interface. Changer l'exécutable LiteParse déclenche une nouvelle vérification du moteur.
 

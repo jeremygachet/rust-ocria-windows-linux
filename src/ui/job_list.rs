@@ -84,7 +84,12 @@ fn show_row(ui: &mut Ui, lang: Lang, name: &str, view: &RowView<'_>) -> Option<U
                 ui.allocate_ui_with_layout(
                     vec2(STATE_COLUMN_WIDTH, ui.spacing().interact_size.y),
                     Layout::left_to_right(Align::Center),
-                    |ui| show_state(ui, lang, view),
+                    |ui| {
+                        // The cell only takes the room of its content unless told otherwise,
+                        // which would start the file names at different places.
+                        ui.set_min_width(STATE_COLUMN_WIDTH);
+                        show_state(ui, lang, view);
+                    },
                 );
                 ui.add(Label::new(name).truncate());
             });
@@ -141,6 +146,7 @@ fn describe(error: &JobError) -> (Msg, Option<&str>) {
         JobError::Conversion(ConversionError::Spawn(message)) => {
             (Msg::ErrSpawn, non_empty(message))
         }
+        JobError::Conversion(ConversionError::LitUnavailable) => (Msg::ErrLitUnavailable, None),
         JobError::Conversion(ConversionError::Failed { stderr_tail, .. }) => {
             (Msg::ErrExit, non_empty(stderr_tail))
         }
@@ -192,6 +198,12 @@ mod tests {
             stderr_tail: String::new(),
         });
         assert_eq!(describe(&silent), (Msg::ErrExit, None));
+    }
+
+    #[test]
+    fn an_unavailable_engine_has_its_own_translated_reason() {
+        let unavailable = JobError::Conversion(ConversionError::LitUnavailable);
+        assert_eq!(describe(&unavailable), (Msg::ErrLitUnavailable, None));
     }
 
     #[test]

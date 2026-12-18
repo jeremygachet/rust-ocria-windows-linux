@@ -307,6 +307,43 @@ fn a_setting_edited_in_the_settings_window_is_saved() {
 }
 
 #[test]
+fn a_count_dragged_in_the_settings_window_is_written_once_the_mouse_is_released() {
+    let scenario = Scenario::new("models=installed");
+    let mut app = scenario.app();
+    wait_for_engine(&mut app, &ready());
+    app.run();
+    app.get_by_label("☰").click();
+    app.run();
+    app.get_by_label("Settings").click();
+    app.run();
+
+    let start = app.get_by_label("Parallel conversions").rect().center();
+    app.hover_at(start);
+    app.run();
+    app.drag_at(start);
+    app.run_steps(2);
+    let end = start + egui::vec2(30.0, 0.0);
+    app.hover_at(end);
+    app.run_steps(2);
+
+    // The number follows the mouse, but the file is not rewritten on every frame of the drag.
+    let dragged = app.state().model().settings.parallelism;
+    assert!(dragged > 2, "{dragged}");
+    assert!(
+        !scenario.settings_path.exists(),
+        "written while the mouse button is still down"
+    );
+
+    app.drop_at(end);
+    app.run_steps(2);
+    let saved = fs::read_to_string(&scenario.settings_path).expect("the settings were saved");
+    assert!(
+        saved.contains(&format!("parallelism = {dragged}")),
+        "{saved}"
+    );
+}
+
+#[test]
 fn unchanged_lit_path_keeps_the_engine_status() {
     let scenario = Scenario::new("models=installed");
     let mut app = scenario.app();

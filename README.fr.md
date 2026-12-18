@@ -32,7 +32,7 @@ Vous déposez un ou plusieurs PDF sur la fenêtre, vous choisissez un format et 
 | Moteur de conversion | `lit parse` de LiteParse, toujours avec `--ocr-backend ocria-nano` |
 | Conversions en parallèle | 2 par défaut, de 1 à 16 |
 | PDF à la fois | 10 par défaut, de 1 à 500 |
-| Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
+| Langue de l'OCR | `eng` par défaut. OCRia-nano choisit lui-même l'écriture de chaque ligne : la valeur n'a pour l'instant aucun effet. |
 | Langues de l'interface | Français, anglais |
 | Boîte à outils graphique | [egui](https://github.com/emilk/egui) via eframe, en Rust |
 | Réseau | Aucun pendant la conversion ; seul le téléchargement du modèle, que vous déclenchez vous-même, utilise le réseau. |

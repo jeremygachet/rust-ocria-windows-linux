@@ -17,6 +17,7 @@ use crate::app_state::EngineStatus;
 use crate::engine::lit::LitConverter;
 use crate::engine::setup::{LitStatus, ModelStatus, PullError, detect_engine, pull_model};
 use crate::engine::{CancelToken, ConversionError, ConversionRequest, Converter};
+use crate::i18n::{Msg, t};
 use crate::queue::{JobEvent, Queue};
 use crate::settings::Settings;
 use crate::tour::{Tour, TourEvent, TourOutcome};
@@ -85,7 +86,7 @@ impl Converter for LitProgram {
     ) -> Result<(), ConversionError> {
         match self.get() {
             Some(program) => LitConverter::new(program).convert(request, cancel),
-            None => Err(ConversionError::Spawn("lit is not available".into())),
+            None => Err(ConversionError::LitUnavailable),
         }
     }
 }
@@ -111,6 +112,11 @@ pub struct OcriaApp {
     checked_lit_path: Option<PathBuf>,
     pull: Option<ModelPull>,
     dialog_open: bool,
+    /// An empty dialog that already belongs to the application window, refreshed every frame.
+    ///
+    /// Each picker starts from a copy, so it opens in front of the window and blocks it. Without
+    /// a window (the tests) it is a plain dialog.
+    dialog_parent: rfd::FileDialog,
     /// When the notice about refused files goes away; `None` while there is no such notice.
     notice_expires: Option<Instant>,
 }
@@ -152,6 +158,7 @@ impl OcriaApp {
             checked_lit_path: None,
             pull: None,
             dialog_open: false,
+            dialog_parent: rfd::FileDialog::new(),
             notice_expires: None,
         };
         app.check_engine();
@@ -190,7 +197,14 @@ impl OcriaApp {
     }
 
     /// Does what `action` asks for.
+    ///
+    /// While the demo tour is open only its own buttons count (and asking for the tour again): the
+    /// overlay blocks the pointer, not the keyboard, so Tab and Enter can still activate the
+    /// widgets below it.
     pub fn dispatch(&mut self, action: UiAction) {
+        if self.model.tour.is_some() && !matches!(action, UiAction::Tour(_) | UiAction::StartTour) {
+            return;
+        }
         match action {
             UiAction::AddFiles(paths) => self.add_files(&paths),
             UiAction::BrowseFiles => self.browse_files(),
@@ -360,25 +374,23 @@ impl OcriaApp {
             Some(thread) => self.pull = Some(ModelPull { cancel, thread }),
             None => {
                 self.model.state.engine = EngineStatus::InstallFailed {
-                    message: "could not start the download thread".into(),
+                    message: t(self.model.settings.language, Msg::InstallThreadFailed).into(),
                 };
             }
         }
     }
 
     fn browse_files(&mut self) {
-        self.open_dialog(|| {
-            let picked = rfd::FileDialog::new()
-                .add_filter("PDF", &["pdf", "PDF"])
-                .pick_files();
+        self.open_dialog(|dialog| {
+            let picked = dialog.add_filter("PDF", &["pdf", "PDF"]).pick_files();
             Background::FilesPicked(picked.unwrap_or_default())
         });
     }
 
     fn choose_destination(&mut self) {
         let start = self.model.settings.destination.clone();
-        self.open_dialog(move || {
-            let folder = rfd::FileDialog::new().set_directory(start).pick_folder();
+        self.open_dialog(move |dialog| {
+            let folder = dialog.set_directory(start).pick_folder();
             Background::DestinationPicked(folder)
         });
     }
@@ -391,8 +403,7 @@ impl OcriaApp {
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf);
-        self.open_dialog(move || {
-            let mut dialog = rfd::FileDialog::new();
+        self.open_dialog(move |mut dialog| {
             if let Some(folder) = start {
                 dialog = dialog.set_directory(folder);
             }
@@ -401,12 +412,15 @@ impl OcriaApp {
     }
 
     /// Runs a native dialog on its own thread so that the window keeps drawing; one at a time.
-    fn open_dialog(&mut self, pick: impl FnOnce() -> Background + Send + 'static) {
+    ///
+    /// `pick` receives the dialog to configure and show.
+    fn open_dialog(&mut self, pick: impl FnOnce(rfd::FileDialog) -> Background + Send + 'static) {
         if self.dialog_open {
             return;
         }
         let mailbox = self.mailbox.clone();
-        self.dialog_open = spawn("file-dialog", move || mailbox.send(pick())).is_some();
+        let dialog = self.dialog_parent.clone();
+        self.dialog_open = spawn("file-dialog", move || mailbox.send(pick(dialog))).is_some();
     }
 
     /// Opens the demo tour on its first step.
@@ -456,7 +470,10 @@ impl Drop for OcriaApp {
 }
 
 impl eframe::App for OcriaApp {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+        // `rfd` keeps the window handle inside the dialog and implements `Send` for it, so the
+        // dialog can be built here and shown on its own thread without any `unsafe` of ours.
+        self.dialog_parent = rfd::FileDialog::new().set_parent(&*frame);
         self.update(ui);
     }
 
@@ -488,6 +505,9 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> Option<JoinHandle<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app_state::{JobRow, JobState};
+    use crate::format::OutputFormat;
+    use crate::queue::JobId;
 
     /// An app whose own engine check can no longer answer: the tests send the answers themselves.
     fn app_without_engine_check() -> OcriaApp {
@@ -501,6 +521,17 @@ mod tests {
         app.engine_check = 10;
         app.model.state.engine = EngineStatus::Checking;
         app
+    }
+
+    /// A finished job, which only `ClearFinished` removes.
+    fn finished_row() -> JobRow {
+        JobRow {
+            id: JobId(1),
+            input: PathBuf::from("/in/a.pdf"),
+            state: JobState::Done {
+                output: PathBuf::from("/out/a.md"),
+            },
+        }
     }
 
     fn lit_found() -> LitStatus {
@@ -552,6 +583,83 @@ mod tests {
         assert_eq!(left, None);
     }
 
+    /// An app with a ready engine and an open demo tour, and a folder with a PDF and a text file.
+    fn app_touring_with_files() -> (OcriaApp, tempfile::TempDir, Vec<PathBuf>) {
+        let mut app = app_without_engine_check();
+        app.model.state.engine = EngineStatus::Ready {
+            version: "2.26.0".into(),
+        };
+        app.dispatch(UiAction::StartTour);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = ["a.pdf", "note.txt"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, "content").expect("write the file");
+            path
+        });
+        (app, dir, files.to_vec())
+    }
+
+    #[test]
+    fn files_picked_during_the_tour_are_ignored() {
+        let (mut app, _dir, files) = app_touring_with_files();
+        app.dialog_open = true;
+        app.mailbox.send(Background::FilesPicked(files));
+
+        app.receive();
+
+        // The picker is over, but the real files never mix with the simulated batch.
+        assert!(!app.dialog_open);
+        assert!(app.model.state.jobs.is_empty());
+        assert_eq!(app.model.state.notice, None);
+        assert_eq!(app.expire_notice(Instant::now()), None);
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_tour_only_obeys_its_own_buttons() {
+        let (mut app, _dir, files) = app_touring_with_files();
+        let before = app.model.settings.clone();
+        app.model.state.jobs.push(finished_row());
+
+        // Tab and Enter reach the widgets below the overlay, which blocks the pointer only.
+        for action in [
+            UiAction::AddFiles(files),
+            UiAction::SetFormat(OutputFormat::Json),
+            UiAction::ChooseDestination,
+            UiAction::ClearFinished,
+            UiAction::OpenSettings,
+            UiAction::OpenHelp,
+            UiAction::SettingsChanged,
+        ] {
+            app.dispatch(action);
+        }
+
+        assert_eq!(app.model.settings, before);
+        assert!(!app.dialog_open);
+        assert!(!app.model.settings_open && !app.model.help_open);
+        assert_eq!(app.model.state.jobs, vec![finished_row()]);
+        assert!(app.model.tour.is_some());
+        app.shutdown();
+    }
+
+    #[test]
+    fn the_tour_buttons_still_work_and_the_other_actions_come_back_after_it() {
+        let (mut app, _dir, _files) = app_touring_with_files();
+
+        app.dispatch(UiAction::Tour(TourEvent::Next));
+        assert!(app.model.tour.is_some());
+        app.dispatch(UiAction::StartTour);
+        assert!(app.model.tour.is_some());
+        app.dispatch(UiAction::Tour(TourEvent::Skip));
+        assert!(app.model.tour.is_none());
+
+        app.dispatch(UiAction::SetFormat(OutputFormat::Json));
+        app.dispatch(UiAction::OpenHelp);
+        assert_eq!(app.model.settings.output_format, OutputFormat::Json);
+        assert!(app.model.help_open);
+        app.shutdown();
+    }
+
     #[test]
     fn a_clean_drop_removes_the_notice_and_its_timer() {
         let (mut app, dir) = app_with_a_refused_file();
@@ -563,6 +671,23 @@ mod tests {
         assert_eq!(app.model.state.notice, None);
         assert_eq!(app.expire_notice(Instant::now()), None);
         app.shutdown();
+    }
+
+    #[test]
+    fn a_conversion_without_a_known_lit_says_so_in_a_typed_error() {
+        let request = ConversionRequest {
+            input: PathBuf::from("/in/a.pdf"),
+            output: PathBuf::from("/out/a.md"),
+            format: OutputFormat::Markdown,
+            ocr_language: "eng".into(),
+            target_pages: None,
+            password: None,
+        };
+
+        let result = LitProgram::default().convert(&request, &CancelToken::new());
+
+        // The text of the error is the job list's to translate, not this thread's.
+        assert_eq!(result, Err(ConversionError::LitUnavailable));
     }
 
     #[test]

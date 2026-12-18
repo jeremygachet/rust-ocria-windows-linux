@@ -60,6 +60,11 @@ pub enum ConversionError {
     /// The `lit` process could not be started.
     #[error("could not start lit: {0}")]
     Spawn(String),
+    /// No `lit` executable is known: the last engine check found none.
+    ///
+    /// A variant of its own, so that the job list can translate the reason.
+    #[error("lit is not available")]
+    LitUnavailable,
     /// `lit` ran and failed.
     #[error("lit exited with {code:?}")]
     Failed {
