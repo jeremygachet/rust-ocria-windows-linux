@@ -102,6 +102,11 @@ pub enum Msg {
     SetLitPathAuto,
     Browse,
     SetLanguage,
+    SetAppearance,
+    SetAppearanceHint,
+    ThemeLight,
+    ThemeDark,
+    ThemeSystem,
     EngineStatus,
     ModelInstalled,
     InvalidValue,
@@ -232,6 +237,16 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::SetLitPathAuto => ("Automatic (PATH)", "Automatique (PATH)"),
         Msg::Browse => ("Browse…", "Parcourir…"),
         Msg::SetLanguage => ("Language", "Langue"),
+        Msg::SetAppearance => ("Appearance", "Apparence"),
+        Msg::SetAppearanceHint => (
+            "System follows the operating system's light or dark mode, and uses dark when it \
+             cannot tell.",
+            "Système suit le thème du système d'exploitation, clair ou sombre, et prend le \
+             sombre s'il ne peut pas le lire.",
+        ),
+        Msg::ThemeLight => ("Light", "Clair"),
+        Msg::ThemeDark => ("Dark", "Sombre"),
+        Msg::ThemeSystem => ("System", "Système"),
         Msg::EngineStatus => ("Engine", "Moteur"),
         Msg::ModelInstalled => ("OCRia-nano model installed", "Modèle OCRia-nano installé"),
         Msg::InvalidValue => ("Invalid value", "Valeur invalide"),
@@ -297,6 +312,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              LiteParse executable: leave it on Automatic to find `lit` on the PATH, or browse to \
              the file.\n\
              Language: English or Français, applied immediately.\n\
+             Appearance: Light, Dark or System, applied immediately.\n\
              Format, destination, OCR language, pages and password apply to the files you add \
              afterwards. The other settings apply immediately; a new number of parallel \
              conversions takes effect from the next file that starts, and running conversions \
@@ -317,6 +333,7 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
              Exécutable LiteParse : laissez « Automatique » pour trouver `lit` dans le PATH, ou \
              indiquez son emplacement.\n\
              Langue : English ou Français, appliquée immédiatement.\n\
+             Apparence : Clair, Sombre ou Système, appliquée immédiatement.\n\
              Le format, la destination, la langue de l'OCR, les pages et le mot de passe \
              s'appliquent aux fichiers que vous ajoutez ensuite. Les autres réglages \
              s'appliquent immédiatement ; un nouveau nombre de conversions en parallèle prend \
@@ -615,6 +632,11 @@ mod tests {
         SetLitPathAuto,
         Browse,
         SetLanguage,
+        SetAppearance,
+        SetAppearanceHint,
+        ThemeLight,
+        ThemeDark,
+        ThemeSystem,
         EngineStatus,
         ModelInstalled,
         InvalidValue,
@@ -738,6 +760,36 @@ mod tests {
             "Les réglages, l'aide et cette visite guidée se trouvent ici."
         );
         assert_eq!(fr(Msg::ClearFinished), "Effacer les fichiers terminés");
+    }
+
+    #[test]
+    fn the_appearance_setting_is_named_and_explained_in_both_languages() {
+        let en = |m| t(Lang::En, m);
+        assert_eq!(en(Msg::SetAppearance), "Appearance");
+        assert_eq!(
+            [Msg::ThemeLight, Msg::ThemeDark, Msg::ThemeSystem].map(en),
+            ["Light", "Dark", "System"]
+        );
+        let fr = |m| t(Lang::Fr, m);
+        assert_eq!(fr(Msg::SetAppearance), "Apparence");
+        assert_eq!(
+            [Msg::ThemeLight, Msg::ThemeDark, Msg::ThemeSystem].map(fr),
+            ["Clair", "Sombre", "Système"]
+        );
+        // The help text says what "System" does when the operating system does not say.
+        assert!(en(Msg::SetAppearanceHint).contains("System follows the operating system"));
+        assert!(en(Msg::SetAppearanceHint).contains("dark"));
+        assert!(fr(Msg::SetAppearanceHint).contains("Système suit le thème du système"));
+        assert!(fr(Msg::SetAppearanceHint).contains("sombre"));
+        // The help lists the setting among the others, and says it applies at once.
+        assert!(
+            en(Msg::HelpSettingsBody)
+                .contains("Appearance: Light, Dark or System, applied immediately.")
+        );
+        assert!(
+            fr(Msg::HelpSettingsBody)
+                .contains("Apparence : Clair, Sombre ou Système, appliquée immédiatement.")
+        );
     }
 
     #[test]
