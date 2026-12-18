@@ -255,7 +255,7 @@ One Cargo package, a library crate plus a thin binary:
 src/
   main.rs          eframe bootstrap only
   lib.rs
-  format.rs        OutputFormat: label, CLI value, file extension
+  format.rs        OutputFormat: CLI value, file extension (labels live in i18n)
   settings.rs      Settings struct, defaults, validation/clamping, TOML load/save
   intake.rs        filter + dedupe + limit → (accepted, rejected)
   output_path.rs   unique destination path resolution

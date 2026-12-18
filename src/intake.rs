@@ -54,14 +54,14 @@ pub fn intake(paths: &[PathBuf], active: &[PathBuf], max_files: usize) -> Intake
             result.rejected.push(Rejection::NotPdf(path.clone()));
             continue;
         }
-        let canonical = canonical(path);
-        if seen.contains(&canonical) {
+        let resolved = canonical(path);
+        if seen.contains(&resolved) {
             result.rejected.push(Rejection::Duplicate(path.clone()));
         } else if result.accepted.len() >= capacity {
             result.rejected.push(Rejection::OverLimit(path.clone()));
         } else {
-            seen.insert(canonical.clone());
-            result.accepted.push(canonical);
+            seen.insert(resolved.clone());
+            result.accepted.push(resolved);
         }
     }
     result
@@ -94,6 +94,12 @@ mod tests {
 
     fn canon(path: &Path) -> PathBuf {
         fs::canonicalize(path).expect("canonicalize test file")
+    }
+
+    /// `dir/sub/../name`: the same file as `dir/name`, spelled differently.
+    fn through_sub(dir: &Path, name: &str) -> PathBuf {
+        fs::create_dir_all(dir.join("sub")).expect("create sub");
+        dir.join("sub").join("..").join(name)
     }
 
     #[test]
@@ -148,8 +154,7 @@ mod tests {
     fn duplicates_are_detected_through_different_spellings() {
         let dir = tempfile::tempdir().expect("tempdir");
         let a = touch(dir.path(), "a.pdf");
-        fs::create_dir(dir.path().join("sub")).expect("create sub");
-        let spelled_differently = dir.path().join("sub").join("..").join("a.pdf");
+        let spelled_differently = through_sub(dir.path(), "a.pdf");
 
         let result = intake(&[a.clone(), spelled_differently.clone()], &[], 10);
 
@@ -157,6 +162,73 @@ mod tests {
         assert_eq!(
             result.rejected,
             vec![Rejection::Duplicate(spelled_differently)]
+        );
+    }
+
+    #[test]
+    fn accepted_paths_are_the_canonical_ones() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = touch(dir.path(), "a.pdf");
+        let spelled_differently = through_sub(dir.path(), "a.pdf");
+
+        let result = intake(&[spelled_differently], &[], 10);
+
+        assert_eq!(result.accepted, vec![canon(&a)]);
+        assert!(result.rejected.is_empty());
+    }
+
+    #[test]
+    fn active_entries_are_canonicalized_before_comparison() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = touch(dir.path(), "a.pdf");
+        let active_spelled_differently = through_sub(dir.path(), "a.pdf");
+
+        let result = intake(std::slice::from_ref(&a), &[active_spelled_differently], 10);
+
+        assert!(result.accepted.is_empty());
+        assert_eq!(result.rejected, vec![Rejection::Duplicate(a)]);
+    }
+
+    #[test]
+    fn paths_that_cannot_be_resolved_are_compared_as_given() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let missing_a = dir.path().join("missing-a.pdf");
+        let missing_b = dir.path().join("missing-b.pdf");
+
+        let result = intake(
+            &[missing_a.clone(), missing_b.clone(), missing_a.clone()],
+            &[],
+            10,
+        );
+
+        // Two distinct unresolvable files must not collapse into one entry.
+        assert_eq!(result.accepted, vec![missing_a.clone(), missing_b]);
+        assert_eq!(result.rejected, vec![Rejection::Duplicate(missing_a)]);
+    }
+
+    #[test]
+    fn duplicates_are_reported_before_the_limit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let a = touch(dir.path(), "a.pdf");
+        let b = touch(dir.path(), "b.pdf");
+
+        // The queue is full with `a`: `a` again is a duplicate, only `b` is over the limit.
+        let full = intake(&[a.clone(), b.clone()], &[canon(&a)], 1);
+        assert!(full.accepted.is_empty());
+        assert_eq!(
+            full.rejected,
+            vec![
+                Rejection::Duplicate(a.clone()),
+                Rejection::OverLimit(b.clone())
+            ]
+        );
+
+        // The batch fills the queue itself: repeating its first file is still a duplicate.
+        let filled = intake(&[a.clone(), a.clone(), b.clone()], &[], 1);
+        assert_eq!(filled.accepted, vec![canon(&a)]);
+        assert_eq!(
+            filled.rejected,
+            vec![Rejection::Duplicate(a), Rejection::OverLimit(b)]
         );
     }
 
