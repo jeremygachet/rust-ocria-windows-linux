@@ -471,7 +471,7 @@ fn the_language_picker_shows_the_current_language_by_its_own_name() {
 fn the_default_lit_path_is_automatic() {
     let mut h = harness(model_with_settings_open(Lang::En));
     h.run();
-    assert!(h.query_by_label("Automatic (PATH)").is_some());
+    assert!(h.query_by_label("Automatic").is_some());
     assert!(h.query_by_label("Browse…").is_some());
 }
 
@@ -479,7 +479,7 @@ fn the_default_lit_path_is_automatic() {
 fn unticking_automatic_asks_for_a_file() {
     let mut h = harness(model_with_settings_open(Lang::En));
     h.run();
-    h.get_by_label("Automatic (PATH)").click();
+    h.get_by_label("Automatic").click();
     h.run();
     assert!(actions_of(&h).contains(&UiAction::ChooseLitPath));
     // Nothing is chosen yet: the setting is unchanged.
@@ -502,7 +502,7 @@ fn a_chosen_lit_path_is_shown_and_ticking_automatic_forgets_it() {
     let mut h = harness(m);
     h.run();
     assert!(h.query_by_label("/opt/liteparse/lit").is_some());
-    h.get_by_label("Automatic (PATH)").click();
+    h.get_by_label("Automatic").click();
     h.run();
     assert_eq!(model_of(&h).settings.lit_path, None);
     assert!(actions_of(&h).contains(&UiAction::SettingsChanged));
@@ -550,6 +550,8 @@ fn a_missing_model_can_be_installed_from_the_settings() {
 fn a_missing_lit_is_reported_in_the_settings() {
     let mut m = model_with_settings_open(Lang::En);
     m.state.engine = EngineStatus::LitMissing;
+    // Already answered: the dialog of the first launch would cover the window under test.
+    m.settings.liteparse_install_asked = true;
     let mut h = harness(m);
     h.run();
     assert_eq!(

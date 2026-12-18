@@ -2,6 +2,9 @@
 
 Date: 2026-12-18
 Status: approved scope, plan in docs/superpowers/plans/2026-12-18-ocria-nano-desktop.md
+Amended 2026-12-18: the app can install LiteParse itself after a user
+validation (§6d), and it has a light theme, the default, next to dark and
+system (§6e).
 
 ## 1. Intent
 
@@ -12,7 +15,9 @@ that runs on a CPU; it only runs inside **LiteParse**, LlamaIndex's
 open-source local parser, which ships a `lit` command-line tool.
 
 The app is a friendly front end on top of `lit`: drop PDFs, pick where the
-results go, get the files. Everything stays on the user's machine.
+results go, get the files. Everything stays on the user's machine. The app
+makes no network calls itself; the only downloads are two child processes it
+starts when the user clicks (§7.8).
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -28,6 +33,11 @@ results go, get the files. Everything stays on the user's machine.
   Nothing else on the main screen.
 - A guided demo tour runs on first launch and can be replayed from the menu.
 - An in-app Help window.
+- On first launch, when `lit` is missing, ask once whether to install
+  LiteParse with `cargo install`, and run it only after the user says yes
+  (§6d).
+- Three themes, Light (the default), Dark and System, the light one with a
+  white window and a light blue drop zone (§6e).
 - Bilingual interface: English and French, following the system language,
   switchable in the settings.
 - Bilingual documentation (README, user guide, technical guide) in English
@@ -42,6 +52,8 @@ results go, get the files. Everything stays on the user's machine.
 - Previewing or editing the output.
 - macOS support (not prevented, not tested).
 - Installers (MSI/.deb). Release binaries only, for now.
+- Installing Rust, CMake or a C++ compiler for the user. The app names what
+  is missing and links to rustup.rs for Rust.
 
 **Anti-goals** (would make it a failure even if it "works")
 
@@ -50,6 +62,7 @@ results go, get the files. Everything stays on the user's machine.
 - A demo tour that needs `lit`, the model or the network to work.
 - Silently overwriting an existing file.
 - Sending any document or data over the network during conversion.
+- Running `cargo` or any download before the user's click.
 - The UI freezing while conversions run.
 - Orphan `lit` processes left running after the app is closed.
 
@@ -88,6 +101,20 @@ results go, get the files. Everything stays on the user's machine.
     when broken) or `No model packages installed ...`.
   - `lit parse` never downloads a model, and lit disables ONNX Runtime
     telemetry.
+  - `cargo install liteparse` fetches the crates from crates.io. The build
+    scripts of two dependencies locked by 2.26.0 also download from
+    `github.com`: `liteparse-pdfium-sys` 1.19.0 a PDFium binary (SHA-256
+    checked), `tesseract-rs` 0.5.1 the Leptonica and Tesseract sources and
+    OCR data, built with CMake and a C++ compiler. Both cache in the user's
+    folders (`~/.cache/pdfium-rs`, `~/.tesseract-rs`; `%LOCALAPPDATA%\pdfium-rs`,
+    `%APPDATA%\tesseract-rs` on Windows). Read from those build scripts, not
+    observed in a build. The crates come from `index.crates.io` and
+    `static.crates.io`; GitHub redirects the archive, raw and release URLs of
+    those scripts to `codeload.github.com`, `raw.githubusercontent.com` and
+    `objects.githubusercontent.com` (also `release-assets.githubusercontent.com`),
+    which the user guide lists for firewalls (not observed either).
+    `cargo install` builds in a temporary `cargo-install*` folder that it
+    removes only on a normal exit, so a cancelled install can leave it behind.
 - OCRia-nano model weights are licensed separately from LiteParse
   (Open RAIL-M-based, commercial threshold reported around $2M). The app does
   not ship the weights; `lit` downloads them. The README states this.
@@ -121,7 +148,8 @@ results go, get the files. Everything stays on the user's machine.
 ```
 
 - **Drop zone**: dashed rounded rectangle, highlighted while files hover over
-  the window. Clicking it opens a multi-select PDF file picker.
+  the window. Clicking it opens a multi-select PDF file picker. In the light
+  theme it is light blue on a white window (§6e).
 - **Format dropdown**: Markdown (default), Text, JSON. The choice applies to
   files added afterwards and is remembered between sessions.
 - **Destination**: button showing the current folder; opens a folder picker.
@@ -139,10 +167,20 @@ results go, get the files. Everything stays on the user's machine.
   later only affects files added afterwards. Parallelism is the only setting
   read live by the queue.
 - **When `lit` or the model is missing**: the drop zone is replaced by a short
-  message and an action ("Install the OCRia-nano model" runs
-  `lit models pull ocria-nano`; if `lit` itself is missing, the message
-  explains how to install it: `cargo install liteparse`, and links to the
-  LiteParse README).
+  message and an action. "Install the OCRia-nano model" runs
+  `lit models pull ocria-nano`. If `lit` itself is missing, the action is
+  "Install LiteParse" (§6d), next to "Retry" (check again). If `cargo` is
+  missing, the message says that Rust is required, links to rustup.rs and
+  offers "Retry". If the `lit` found is not LiteParse, the message links to
+  the LiteParse README and offers "Install LiteParse" next to "Retry":
+  installing cures it, because the detection keeps the first LiteParse found.
+- **First launch without `lit`**: a modal dialog asks "Install LiteParse?"
+  before anything runs (§6d).
+- **While LiteParse installs**: the message reads "Installing LiteParse…
+  this can take several minutes", with the last progress line from `cargo`'s
+  stderr and a "Cancel" action. On success the engine is checked again; on
+  failure the stderr tail is shown with a "Retry" action that installs
+  again.
 - **While the model installs**: the drop zone shows "Installing OCRia-nano…"
   with the last progress line from `lit`'s stderr. No cancel button; the
   pull is killed if the app closes. On success the drop zone comes back; on
@@ -159,9 +197,11 @@ results go, get the files. Everything stays on the user's machine.
 | OCR language | `eng` | non-empty, `[a-z_+]+` | yes |
 | Target pages | empty (= all) | `^\d+(-\d+)?(,\d+(-\d+)?)*$` or empty | yes |
 | PDF password | empty | free text | **no** (memory only) |
-| `lit` executable | empty (= find `lit` on `PATH`) | file exists if set | yes |
+| `lit` executable | empty (= automatic: `PATH`, then the `bin` folders of cargo) | file exists if set | yes |
 | Language | system language if French, else English | `en` \| `fr` | yes |
+| Appearance (`theme`) | Light | `light` \| `dark` \| `system` | yes |
 | Demo tour seen | `false` | bool | yes (not shown in the panel) |
+| LiteParse install question answered (`liteparse_install_asked`) | `false` | bool | yes (not shown in the panel) |
 
 - Stored as TOML in the OS config dir (`directories` crate):
   `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu,
@@ -169,17 +209,18 @@ results go, get the files. Everything stays on the user's machine.
 - A missing or unreadable file loads defaults (logged, never crashes).
   Out-of-range values are clamped to the valid range on load.
 - The settings panel also shows the engine status: `lit` found (version) or
-  not, model installed or not, with the "Install model" action.
+  not, model installed or not, with the "Install LiteParse" or "Install
+  model" action.
 - Changing parallelism takes effect for the next job that starts; running
   jobs are not interrupted.
 - An edit is saved when it ends (mouse released after a drag, field left,
-  Enter pressed; a tick box or the language list at once), not on every frame
-  of a drag or every keystroke.
+  Enter pressed; a tick box, the language list or the appearance list at
+  once), not on every frame of a drag or every keystroke.
 
 ## 6a. Help
 
 A resizable window opened from the menu, in the current UI language, with
-short sections: *How it works*, *Installing lit and the OCRia-nano model*,
+short sections: *How it works*, *Installing LiteParse and the model*,
 *Output formats*, *Settings explained*, *Troubleshooting* (lit not found,
 model missing, password-protected PDF, conversion failed), and a link to the
 full online user guide in the same language. The help text is a condensed
@@ -218,6 +259,63 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
 - Errors coming from `lit` are shown as-is (English), under a translated
   heading.
 
+## 6d. LiteParse installation
+
+- **When the question appears.** After an engine check finds no `lit` at all,
+  provided `liteparse_install_asked` is false and the demo tour is not open
+  (the question waits for the tour to end). It does not appear when LiteParse
+  is found, nor when the `lit` found is not LiteParse (that banner has the
+  "Install LiteParse" button, and the click is the answer).
+- **The dialog.** A modal titled "Install LiteParse?". It shows the exact
+  command, what the command needs (an internet connection, crates.io and github.com,
+  several minutes, Rust with `cargo`, CMake and a C++ compiler, the Microsoft
+  C++ Build Tools on Windows), where it writes (the `bin` folder of cargo, cache
+  folders of the user profile, a temporary folder) and two buttons, "Install" and "Not now". Escape
+  is "Not now"; a click beside the dialog decides nothing.
+- **The answer is stored once.** Either button sets `liteparse_install_asked`
+  and saves the settings. Closing the app without answering stores nothing, so
+  the dialog returns at the next launch. After "Not now" the banner keeps its
+  "Install LiteParse" button, and the user may run the command by hand.
+- **The command.** `cargo install liteparse --version =2.26.0 --locked`,
+  built from `LITEPARSE_VERSION` in `src/engine/install.rs` and shown by the
+  dialog from the same function that builds the arguments. No shell is
+  involved and no text typed by the user reaches it. The version is pinned to
+  the one the flags of §3 were checked against; raising it needs a new check.
+  It runs from the home folder of the user (`cargo` and `rustup` read
+  `.cargo/config.toml` and `rust-toolchain.toml` upwards from the working
+  directory, so it must be neither the folder the app was started from nor a
+  folder that other users can write into, such as `/tmp`; the temp folder is
+  the fallback when no home folder is known) with `CARGO_TERM_COLOR=never`.
+  `cargo` is looked for on the `PATH`, then in `CARGO_HOME/bin`, then in
+  `~/.cargo/bin`.
+- **Run and end.** The command runs as a child process through the same
+  cancellable runner as `lit` (§7.9), with its stderr lines shown as progress.
+  The result is success, cancelled, `cargo` missing or failed (the last 20
+  stderr lines, or the exit code). On success and on cancellation the app
+  checks the engine again; detection also searches the `bin` folders of cargo,
+  so the new `lit` is found without a restart or a changed `PATH`. Cancelling
+  kills the process group, so cargo cannot remove its temporary build folder;
+  the user guide says so.
+- **The model keeps its own button.** LiteParse installation does not start
+  the model download.
+
+## 6e. Themes
+
+- **Choices.** Light (the default), Dark and System. System follows the
+  operating system and uses dark when it does not say. The choice is the
+  `theme` setting, applied at once and saved.
+- **Light.** White panel; drop zone filled `#EAF3FF` with a dashed border
+  `#3B82F6`, which become `#D6E8FF` and `#1D4ED8` while files hover over the
+  window or the pointer is on the zone. The widgets of egui get blue-grey
+  outlines and a blue selection.
+- **Dark.** The dark visuals of egui; drop zone `#1B222D` with border
+  `#4C8DF6`, then `#1D2633` and `#7DB3FF`.
+- **One source of colours.** Both palettes are documented constants in
+  `src/theme.rs`; drawing code asks the palette for the mode in use.
+- **Legibility.** Text and its background keep a WCAG contrast ratio of at
+  least 4.5:1, outlines and graphics at least 3:1, in both palettes. Tests
+  check the palette values and the colours of the real screens.
+
 ## 7. Behaviour rules
 
 1. **Intake.** From dropped or picked paths: keep files whose extension is
@@ -238,15 +336,20 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
    the job Failed with the stderr tail (last 20 lines). Other jobs continue.
    A partially written output file of a failed job is deleted.
 7. **Exit.** Closing the window kills running `lit` processes and deletes
-   their partial outputs. Waiting jobs are dropped. On Unix, SIGTERM, SIGINT
+   their partial outputs, and stops a running LiteParse installation or model
+   download. Waiting jobs are dropped. On Unix, SIGTERM, SIGINT
    and SIGHUP close the window the same way (a flag set by a `signal-hook`
    thread and polled by the UI; see `src/signals.rs`).
-8. **Privacy.** Conversions never touch the network: the app makes no
+8. **Privacy.** Conversions never touch the network: the app itself makes no
    network calls and always passes `--ocr-backend ocria-nano`, which works
    offline once the model is installed. Conversions are blocked until
-   `lit models list` reports a complete `ocria-nano`. Only
-   `lit models pull` (explicit user action) downloads anything.
-9. **Process tree.** Every child (`lit parse`, `lit models pull`) is spawned
+   `lit models list` reports a complete `ocria-nano`. Two child processes
+   download, and each starts only from a user click: `cargo install
+   liteparse` (crates.io, plus `github.com` from the build scripts of two
+   dependencies, see §3) and `lit models pull` (§3). Nothing else runs
+   `cargo` or downloads.
+9. **Process tree.** Every child (`lit parse`, `lit models pull`,
+   `cargo install`) is spawned
    so that killing it kills its whole process tree (a pip/npm launcher may
    start a second process): a process group on Linux, a Job Object on
    Windows (e.g. the `command-group` crate). Normal close, cancellation and
@@ -255,6 +358,10 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
    kill-on-close, so the children end with the app however it ended. A descendant
    that still holds the child's output pipes after the child ended is killed too,
    never left behind as an orphan.
+10. **Installation.** The app runs `cargo` only after the user clicks "Install"
+    in the dialog or "Install LiteParse" or "Retry" in the banner of a failed
+    installation (§6d). The command line is fixed, so the dialog shows exactly
+    what runs.
 
 ## 8. Architecture
 
@@ -266,12 +373,15 @@ src/
   lib.rs
   format.rs        OutputFormat: CLI value, file extension (labels live in i18n)
   settings.rs      Settings struct, defaults, validation/clamping, TOML load/save
+  theme.rs         ThemeChoice, light and dark palettes, apply, contrast_ratio
   intake.rs        filter + dedupe + limit → (accepted, rejected)
   output_path.rs   unique destination path resolution
   engine/
     mod.rs         Converter trait, ConversionRequest, ConversionError
     lit.rs         LitConverter: builds args, spawns `lit`, maps errors
-    setup.rs       detect `lit`, check/pull the model
+    search.rs      SearchPlaces: where `cargo` and `lit` are looked for
+    setup.rs       detect `lit` among its candidates, check/pull the model
+    install.rs     install_liteparse: `cargo install liteparse`, pinned version
   signals.rs       SIGTERM/SIGINT/SIGHUP (Unix) → flag polled by the UI
   queue.rs         FIFO job queue + bounded worker pool, emits JobEvents
   app_state.rs     UI-independent state: jobs, notices, reducers for events
@@ -281,6 +391,8 @@ src/
     mod.rs         eframe::App impl, wires state ↔ widgets
     drop_zone.rs
     job_list.rs
+    engine_banner.rs  engine status, install and retry buttons
+    install_dialog.rs first-launch question "Install LiteParse?"
     settings_panel.rs
     menu.rs        ☰ popup: Settings / Help / Show demo
     help.rs        help window
@@ -288,6 +400,7 @@ src/
 docs/
   user-guide.en.md   user-guide.fr.md
   technical.en.md    technical.fr.md
+  images/            screenshots: light and dark, English and French
 README.md            README.fr.md
 ```
 
@@ -308,7 +421,8 @@ Key seams:
 
 Dependencies (all permissive licences): `eframe`/`egui`, `rfd`, `serde`,
 `toml`, `directories`, `thiserror`, `log` + `env_logger`, `open` (reveal
-folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
+folder), `sys-locale`, `command-group`, `which` (find `lit` and `cargo`);
+dev: `tempfile`, `egui_kittest`.
 
 ## 9. Testing strategy
 
@@ -321,6 +435,21 @@ folder), `sys-locale`, `command-group`; dev: `tempfile`, `egui_kittest`.
   test suite, cross-platform, not shipped) that writes the output file, fails
   on demand, or sleeps; checks exit codes, stderr capture, cancellation and
   partial-file cleanup.
+- **Installation:** the fake executable, copied under the name `cargo`,
+  stands in for `cargo install`: tests check the exact arguments, the
+  progress lines, the stderr tail of a failure, a missing `cargo`, and that a
+  cancellation kills the whole process tree. UI tests drive the dialog,
+  "Not now", the question waiting for the tour, a failed install with its
+  retry, and closing the window during an install. Nothing runs the real
+  `cargo install`.
+- **Themes:** unit tests check both palettes and their contrast ratios (4.5:1
+  for text, 3:1 for graphics); UI tests render the real screens in the light
+  theme (and the drop zone in the dark one) and check the colours painted and
+  the legibility of the text, and that the appearance choice is stored.
+- **Screenshots:** an opt-in test (the `screenshots` feature, `#[ignore]`,
+  needs a GPU or a software Vulkan driver) renders the real window to the four
+  images of `docs/images`; `cargo test` and the CI compile it without running
+  it.
 - **Real `lit` (ignored by default):** `cargo test -- --ignored` runs one
   conversion with a real `lit` + model when installed (the model download
   hosts are not reachable from the design environment, so this runs on a
@@ -345,9 +474,10 @@ Markdown, English and French, cross-linked at the top of each file
 
 | File | Content |
 |---|---|
-| `README.md` / `README.fr.md` | What it is, screenshot, features, install (`lit`, model, app), quick start, FAQ, licence notes |
+| `README.md` / `README.fr.md` | What it is, screenshot, features, install (Rust, app, `lit` offered by the app, model), quick start, FAQ, licence notes |
 | `docs/user-guide.en.md` / `.fr.md` | Full user guide: install, first launch and tour, converting, formats, settings, troubleshooting, FAQ |
-| `docs/technical.en.md` / `.fr.md` | Architecture, module map, `lit` integration, queue design, i18n, build on Windows/Ubuntu, testing, CI, release, contributing |
+| `docs/technical.en.md` / `.fr.md` | Architecture, module map, `lit` integration, LiteParse installation, queue design, i18n, settings, themes, build on Windows/Ubuntu, testing, CI, release, contributing |
+| `docs/images/main-window*.png` | Screenshots of the real window: light theme (`main-window.png`, `.fr.png`) as shown by the README and the guides, dark theme (`.dark.png`, `.dark.fr.png`) |
 
 SEO/GEO rules for every page:
 - H1 and the first sentence define the tool plainly ("a free, local desktop
@@ -362,7 +492,8 @@ SEO/GEO rules for every page:
 
 ## 10. Left to the builder
 
-- Exact visual styling (colours, spacing, icons), within the sketch in §5.
+- Exact visual styling (spacing, icons), within the sketch in §5 and the
+  palettes of §6e.
 - Internal module boundaries below the seams in §8.
 - How the fake `lit` test executable is built (e.g. a workspace test crate).
 - Logging detail.
@@ -378,7 +509,12 @@ SEO/GEO rules for every page:
 - Password kept in memory only.
 - Closing the window kills running conversions, without a confirmation prompt.
 - All job settings are snapshotted at add time; parallelism is read live.
-- Recommended install path for `lit` is `cargo install liteparse`.
+- Recommended install path for `lit` is `cargo install liteparse`, which the
+  app offers to run (§6d), pinned to the checked version with `--locked`.
+- The install question is asked once, whichever button is clicked; "Not now"
+  leaves the banner button in place.
+- Light is the default theme; Dark and System are the choices next to it.
+  System uses dark when the operating system does not say.
 - No per-file retry or per-file password in this version.
 - Long documents: the app always passes `--max-pages 100000`, because the
   default of `lit` (1000) would silently truncate a longer PDF.

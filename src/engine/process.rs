@@ -41,6 +41,18 @@ pub struct ProcessOutcome {
     pub cancelled: bool,
 }
 
+impl ProcessOutcome {
+    /// What to tell the user about a process that failed: its last stderr lines, or its exit
+    /// code when it printed none.
+    pub fn failure_message(&self, program: &str) -> String {
+        if self.stderr_tail.is_empty() {
+            format!("{program} exited with {:?}", self.code)
+        } else {
+            self.stderr_tail.join("\n")
+        }
+    }
+}
+
 /// Runs `cmd` to completion as a process group and captures its output.
 ///
 /// Stdin is closed. Each stderr line is passed to `on_stderr_line` as it
@@ -205,6 +217,39 @@ fn read_stderr_lines(pipe: Option<ChildStderr>) -> Receiver<String> {
         });
     }
     rx
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+
+    fn failed(code: Option<i32>, stderr_tail: &[&str]) -> ProcessOutcome {
+        ProcessOutcome {
+            code,
+            success: false,
+            stdout: String::new(),
+            stderr_tail: stderr_tail.iter().map(|line| (*line).to_owned()).collect(),
+            cancelled: false,
+        }
+    }
+
+    #[test]
+    fn a_failure_is_explained_by_the_stderr_tail() {
+        let outcome = failed(Some(101), &["Compiling x", "error: boom"]);
+        assert_eq!(outcome.failure_message("cargo"), "Compiling x\nerror: boom");
+    }
+
+    #[test]
+    fn a_silent_failure_is_explained_by_the_exit_code() {
+        assert_eq!(
+            failed(Some(3), &[]).failure_message("cargo"),
+            "cargo exited with Some(3)"
+        );
+        assert_eq!(
+            failed(None, &[]).failure_message("lit"),
+            "lit exited with None"
+        );
+    }
 }
 
 #[cfg(all(test, unix))]

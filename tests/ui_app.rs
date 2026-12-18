@@ -8,7 +8,6 @@ mod support;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread;
 use std::time::{Duration, Instant};
 
 use egui::DroppedFile;
@@ -18,11 +17,9 @@ use ocria_nano_desktop::app_state::{EngineStatus, JobState};
 use ocria_nano_desktop::i18n::Lang;
 use ocria_nano_desktop::settings::Settings;
 use ocria_nano_desktop::ui::{OcriaApp, UiAction};
-use support::fake_lit_in;
+use support::{fake_lit_in, wait_for_engine, wait_until};
 use tempfile::TempDir;
 
-/// Generous upper bound for anything that should happen "soon" on a loaded machine.
-const PATIENCE: Duration = Duration::from_secs(30);
 const DROP_TITLE: &str = "Drop PDFs here or click to browse";
 const INSTALL_BUTTON: &str = "Install the OCRia-nano model";
 /// Closing the window must stop `lit` at once; the fake one would run for 30 s.
@@ -82,33 +79,6 @@ impl Scenario {
         fs::write(&path, content).expect("write the pdf");
         path
     }
-}
-
-/// Steps the app until `done` holds, so that the background threads get the time to answer.
-fn wait_until(
-    harness: &mut Harness<'static, OcriaApp>,
-    what: &str,
-    done: impl Fn(&OcriaApp) -> bool,
-) {
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        harness.step();
-        if done(harness.state()) {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {what}; engine: {:?}",
-            harness.state().model().state.engine
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn wait_for_engine(harness: &mut Harness<'static, OcriaApp>, expected: &EngineStatus) {
-    wait_until(harness, &format!("{expected:?}"), |app| {
-        app.model().state.engine == *expected
-    });
 }
 
 fn ready() -> EngineStatus {

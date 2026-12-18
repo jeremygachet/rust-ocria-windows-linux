@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::format::OutputFormat;
 use crate::i18n::{Lang, detect_lang};
+use crate::theme::ThemeChoice;
 
 const APP_DIR_NAME: &str = "ocria-nano-desktop";
 const SETTINGS_FILE_NAME: &str = "settings.toml";
@@ -48,8 +49,12 @@ pub struct Settings {
     pub lit_path: Option<PathBuf>,
     /// User interface language.
     pub language: Lang,
+    /// Colours of the window: light, dark or the system's.
+    pub theme: ThemeChoice,
     /// Whether the demo tour has been shown or skipped.
     pub demo_tour_seen: bool,
+    /// Whether the user was asked, once, if the app may install LiteParse (`cargo install`).
+    pub liteparse_install_asked: bool,
 }
 
 impl Default for Settings {
@@ -64,7 +69,9 @@ impl Default for Settings {
             password: String::new(),
             lit_path: None,
             language: detect_lang(),
+            theme: ThemeChoice::default(),
             demo_tour_seen: false,
+            liteparse_install_asked: false,
         }
     }
 }
@@ -119,7 +126,10 @@ impl Settings {
             password: String::new(),
             lit_path: field(table, "lit_path"),
             language: field(table, "language").unwrap_or(defaults.language),
+            theme: field(table, "theme").unwrap_or(defaults.theme),
             demo_tour_seen: field(table, "demo_tour_seen").unwrap_or(defaults.demo_tour_seen),
+            liteparse_install_asked: field(table, "liteparse_install_asked")
+                .unwrap_or(defaults.liteparse_install_asked),
         }
         .sanitized()
     }
@@ -263,6 +273,57 @@ mod tests {
     }
 
     #[test]
+    fn the_user_is_not_asked_about_installing_liteparse_until_it_happens() {
+        assert!(!Settings::default().liteparse_install_asked);
+    }
+
+    #[test]
+    fn the_install_question_is_remembered_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let asked = Settings {
+            liteparse_install_asked: true,
+            ..Settings::default()
+        };
+
+        asked.save_to(&path).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("liteparse_install_asked = true"), "{text}");
+        assert!(Settings::load_from(&path).liteparse_install_asked);
+    }
+
+    #[test]
+    fn a_file_from_before_the_install_question_means_it_was_not_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "demo_tour_seen = true\nmax_files = 3\n").unwrap();
+
+        let loaded = Settings::load_from(&path);
+
+        assert!(!loaded.liteparse_install_asked);
+        assert!(loaded.demo_tour_seen);
+        assert_eq!(loaded.max_files, 3);
+    }
+
+    #[test]
+    fn a_wrong_type_for_the_install_question_keeps_the_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "liteparse_install_asked = \"yes\"\ndemo_tour_seen = true\nmax_files = 3\n",
+        )
+        .unwrap();
+
+        let loaded = Settings::load_from(&path);
+
+        assert!(!loaded.liteparse_install_asked);
+        assert!(loaded.demo_tour_seen);
+        assert_eq!(loaded.max_files, 3);
+    }
+
+    #[test]
     fn sanitized_clamps_and_repairs() {
         let s = Settings {
             parallelism: 0,
@@ -357,7 +418,9 @@ mod tests {
             password: "secret".into(),
             lit_path: Some(PathBuf::from("/opt/lit")),
             language: Lang::Fr,
+            theme: ThemeChoice::Dark,
             demo_tour_seen: true,
+            liteparse_install_asked: true,
         };
         original.save_to(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -496,6 +559,44 @@ mod tests {
         assert_eq!(loaded.ocr_language, "eng");
         assert_eq!(loaded.target_pages, "");
         assert_eq!(loaded.output_format, OutputFormat::Json);
+    }
+
+    #[test]
+    fn the_theme_defaults_to_light() {
+        assert_eq!(Settings::default().theme, ThemeChoice::Light);
+    }
+
+    #[test]
+    fn every_theme_is_saved_and_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        for theme in ThemeChoice::ALL {
+            let settings = Settings {
+                theme,
+                ..Settings::default()
+            };
+            settings.save_to(&path).unwrap();
+            assert_eq!(Settings::load_from(&path).theme, theme);
+        }
+        std::fs::write(&path, "theme = \"system\"\n").unwrap();
+        assert_eq!(Settings::load_from(&path).theme, ThemeChoice::System);
+    }
+
+    #[test]
+    fn an_unknown_or_mistyped_theme_falls_back_to_the_default_and_keeps_the_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        for bad in ["\"solarized\"", "3", "\"Light\"", "[\"dark\"]"] {
+            std::fs::write(
+                &path,
+                format!("theme = {bad}\nmax_files = 3\nlanguage = \"fr\"\n"),
+            )
+            .unwrap();
+            let loaded = Settings::load_from(&path);
+            assert_eq!(loaded.theme, ThemeChoice::default(), "{bad}");
+            assert_eq!(loaded.max_files, 3, "{bad}");
+            assert_eq!(loaded.language, Lang::Fr, "{bad}");
+        }
     }
 
     #[test]

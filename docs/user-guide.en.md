@@ -9,57 +9,83 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 | Requirement | Details |
 |---|---|
 | Operating system | Windows 10 or 11 (x86_64), or Ubuntu 22.04 or later (x86_64). macOS is not tested. |
-| Rust toolchain | Rust 1.95 or later. Needed to install LiteParse with `cargo`, and to build the app from source. |
-| LiteParse | Provides the `lit` command that does the conversion. |
+| Rust toolchain | Rust 1.95 or later. It provides `cargo`, which installs LiteParse (the app can run that for you), and it builds the app from source. |
+| CMake and a C++ compiler | Needed to build LiteParse. On Ubuntu, `sudo apt-get install build-essential cmake` provides both. On Windows, the Microsoft C++ build tools that rustup offers, plus [CMake](https://cmake.org/download/). |
+| LiteParse | Provides the `lit` command that does the conversion. The app offers to install it on the first launch. |
 | OCRia-nano model | About 90 MB, downloaded once with `lit models pull ocria-nano`. |
+| Internet connection | Once for the LiteParse installation (several minutes) and once for the model download. Conversions need none. |
 | Hardware | A CPU is enough. OCRia-nano is a small model of 8 to 32 million parameters. |
 
-## How do I install LiteParse, the model and the app?
+## How do I install the app, LiteParse and the model?
+
+The order is: Rust, the app, LiteParse, the model. The app can run the last two steps for you, each after a click of yours.
 
 ### Install Rust
 
-Follow the instructions at [rustup.rs](https://rustup.rs). The app needs Rust 1.95 or later; the current stable toolchain that rustup installs is recent enough. On Windows, rustup asks you to install the Microsoft C++ build tools first; accept.
+Follow the instructions at [rustup.rs](https://rustup.rs). The app needs Rust 1.95 or later; the current stable toolchain that rustup installs is recent enough. On Windows, rustup asks you to install the Microsoft C++ build tools first; accept. Then install CMake if you do not have it: `sudo apt-get install build-essential cmake` on Ubuntu, the installer from [cmake.org](https://cmake.org/download/) on Windows.
+
+### Install the app
+
+There is no installer yet; the app is a single executable file. Choose one way:
+
+- Download it from the [latest release](https://github.com/jeremygachet/rust-ocria-windows-linux/releases/latest). Under **Assets**, take `ocria-nano-desktop-v<version>-windows-x86_64.exe` on Windows or `ocria-nano-desktop-v<version>-linux-x86_64` on Ubuntu. No sign-in is needed. On Ubuntu, make the file executable: `chmod +x ocria-nano-desktop-v<version>-linux-x86_64`. Next to each file is a `.sha256` file that holds its checksum: on Ubuntu, `sha256sum -c ocria-nano-desktop-v<version>-linux-x86_64.sha256` checks it from the folder of the download; on Windows, `Get-FileHash` in PowerShell prints the value to compare. The files are not code-signed, so Windows may warn you the first time you run the executable.
+- Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
+- Build it from a clone of the repository: `cargo install --path .`. Ubuntu needs a few system libraries for this; the [technical guide](technical.en.md) lists them.
 
 ### Install LiteParse
 
-Run this in a terminal:
+There are two ways.
 
-```
-cargo install liteparse
-```
+- **Let the app do it.** When the app finds no LiteParse on the first launch, it asks before doing anything; the next section, "What happens at the first launch?", describes the dialog. After you click **Install**, the app runs `cargo install liteparse --version =2.26.0 --locked` and shows the progress. If you click **Not now**, the banner keeps an **Install LiteParse** button.
+- **Install it by hand.** Run this in a terminal:
 
-The command puts `lit` in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows), which rustup adds to your `PATH`. To check the result, run `lit --help`. The first line must start with "OSS document parsing tool". npm and pip also provide a `lit` launcher; the app accepts any `lit` that prints that line. The [LiteParse repository](https://github.com/run-llama/liteparse) describes these options.
+  ```
+  cargo install liteparse
+  ```
 
-On Ubuntu, LLVM's test runner is also called `lit`. If it comes first on your `PATH`, see "Why does the app say `lit` is not LiteParse?" below.
+  This installs the latest LiteParse. The app is tested with 2.26.0, the version that its own installation pins; run `cargo install liteparse --version =2.26.0 --locked` to get the same build.
+
+Either way, `lit` ends up in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows). The app looks there even when that folder is not on your `PATH`. To check the result, run `lit --help`. The first line must start with "OSS document parsing tool". npm and pip also provide a `lit` launcher; the app accepts any `lit` that prints that line. The [LiteParse repository](https://github.com/run-llama/liteparse) describes these options.
+
+On Ubuntu, LLVM's test runner is also called `lit`. The app tries every `lit` it finds and keeps the first that is LiteParse, so LLVM's `lit` does not get in the way once LiteParse is installed; see "Why does the app say `lit` is not LiteParse?" below.
 
 ### Install the OCRia-nano model
 
-Neither the app nor LiteParse bundles the model; `lit` downloads it once. There are two ways:
+Neither the app nor LiteParse bundles the model; `lit` downloads it once. The model download keeps its own button: installing LiteParse does not start it. There are two ways:
 
 - In the app: when the model is missing, the drop zone is replaced by the message "The OCRia-nano model is not installed" and a button, **Install the OCRia-nano model**. While it installs, the app shows "Installing OCRia-nano…" and the last progress line from `lit`. There is no cancel button; closing the app aborts the download. If the download fails, the app shows the error text and a **Retry** button.
 - In a terminal: `lit models pull ocria-nano`.
 
 The download comes from `huggingface.co` (the model) and from `github.com` and `api.nuget.org` (ONNX Runtime). If a firewall blocks them, allow those hosts for this one step. Afterwards, conversions work offline. `lit` prints a licence notice during the download; read it, because the model weights have their own licence (see the FAQ below).
 
-### Install the app
-
-There is no installer yet; the app is a single executable file. Choose one way:
-
-- Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
-- Build it from a clone of the repository: `cargo install --path .`. Ubuntu needs a few system libraries for this; the [technical guide](technical.en.md) lists them.
-
 ## What happens at the first launch?
 
-The app first checks LiteParse and the model, which takes a moment; the screen reads "Checking LiteParse…". If the check finds a problem, a banner replaces the drop zone:
+The app first checks LiteParse and the model, which takes a moment; the screen reads "Checking LiteParse…". The first launch also plays the guided tour, described below. If the check finds a problem, a banner replaces the drop zone:
 
 | Banner | Cause | What to do |
 |---|---|---|
-| LiteParse (`lit`) was not found | No `lit` on `PATH` and no path set | Run `cargo install liteparse`, or set the path in **Settings**. |
-| The `lit` found on this computer is not LiteParse | Another program named `lit` was found | Install LiteParse and set its path in **Settings**. |
+| LiteParse (`lit`) was not found | No `lit` at the configured path, on `PATH` or in cargo's `bin` folders | Click **Install LiteParse**, or run `cargo install liteparse` and click **Retry**, or set the path in **Settings**. |
+| Installing LiteParse… this can take several minutes | The app is running `cargo install` | Wait, or click **Cancel**. The last line that cargo printed appears under the title. |
+| LiteParse could not be installed | `cargo install` failed | Read the last lines of cargo's error in the banner, fix the cause, click **Retry**. |
+| Rust is required to install LiteParse | The `cargo` command was not found | Install Rust from [rustup.rs](https://rustup.rs), then click **Retry**. |
+| The `lit` found on this computer is not LiteParse | Every `lit` found is another program | Click **Install LiteParse**, or run `cargo install liteparse` and click **Retry**, or set the LiteParse path in **Settings**. |
 | The OCRia-nano model is not installed | `lit` is fine, the model is not downloaded | Click **Install the OCRia-nano model**. |
 | The OCRia-nano model is incomplete | A previous download stopped halfway | Install the model again with the same button. |
 
-The app accepts no files while a banner is showing. The banners for a missing or non-LiteParse `lit` also offer a **Retry** button that checks again.
+The app accepts no files while a banner is showing. **Retry** checks again; on the "Rust is required" and "could not be installed" banners it starts the installation again instead.
+
+### How does the first-launch installation of LiteParse work?
+
+When LiteParse is missing and you have not answered yet, a dialog titled **Install LiteParse?** opens. On the very first launch it waits until the guided tour ends or is skipped, so the two never overlap. The dialog tells you four things:
+
+- the command it will run, exactly as it is executed: `cargo install liteparse --version =2.26.0 --locked`;
+- that the command downloads components from crates.io and github.com and compiles them on this computer, which needs an internet connection and can take several minutes;
+- that it needs Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the Microsoft C++ Build Tools);
+- where it puts things: LiteParse is installed for your user account only, its `lit` goes to the `bin` folder of cargo, the components it downloads are kept in cache folders of your user profile, the build also uses a temporary folder, and nothing else on the computer is changed.
+
+Nothing runs until you click **Install**. **Not now** and the Escape key close the dialog without installing; a click beside the dialog does nothing. Any of these answers is final: the dialog does not come back, and the banner keeps an **Install LiteParse** button for later. If you close the app without answering, nothing is saved and the dialog returns at the next launch. The dialog opens only when no `lit` is found at all. The banner for a `lit` that is not LiteParse has the **Install LiteParse** button too, but no question comes first: your click is the answer.
+
+After you click **Install**, the banner reads "Installing LiteParse… this can take several minutes", with a spinner and the last line that cargo printed. **Cancel** kills cargo together with every process it started, then the app checks again. Cargo cannot tidy up after being killed; see "Is it safe to let OCRia-nano Desktop install LiteParse?" below. Closing the window stops the installation too. When cargo succeeds, the app checks again and finds `lit` in cargo's `bin` folder. The model banner usually follows, because the model has its own button. If cargo fails, the banner shows its last lines, in English, with **Retry**.
 
 ### What is in the guided tour?
 
@@ -132,7 +158,7 @@ Running conversions stop, partial output files are deleted and waiting files are
 
 ## What can I change in the settings?
 
-Most settings are in the Settings window: open the menu (☰), then **Settings**. The output format and the destination folder are on the main screen. Changes are saved as soon as you finish them: when you release the mouse after dragging a number, leave a field or press Enter. The window shows what you type in the meantime. A tick box or the language list is saved at once. A text field with an invalid value shows "Invalid value" in red and keeps its previous value.
+Most settings are in the Settings window: open the menu (☰), then **Settings**. The output format and the destination folder are on the main screen. Changes are saved as soon as you finish them: when you release the mouse after dragging a number, leave a field or press Enter. The window shows what you type in the meantime. A tick box, the language list or the appearance list is saved at once. A text field with an invalid value shows "Invalid value" in red and keeps its previous value.
 
 | Setting | Where | Default | Allowed values | Saved |
 |---|---|---|---|---|
@@ -143,13 +169,15 @@ Most settings are in the Settings window: open the menu (☰), then **Settings**
 | OCR language | Settings window | `eng` | Lowercase letters, `_` and `+`, for example `eng`, `fra+eng`. No effect for now, see the FAQ. | Yes |
 | Pages to convert | Settings window | Empty (all pages) | Ranges such as `1-5,10` | Yes |
 | PDF password | Settings window | Empty | Any text | No, memory only |
-| LiteParse executable | Settings window | Automatic (`PATH`) | A file that exists | Yes |
+| LiteParse executable | Settings window | Automatic (`PATH`, then cargo's `bin` folders) | A file that exists | Yes |
 | Language | Settings window | System language if French, otherwise English | English, Français | Yes |
+| Appearance | Settings window | Light | Light, Dark, System | Yes |
 | Demo tour seen | Set when the tour ends | No | Not shown in the window | Yes |
+| LiteParse install question answered | Set when you answer the first-launch dialog | No | Not shown in the window | Yes |
 
-The Settings window also shows the engine status under the heading "Engine": "LiteParse found (version 2.26.0)" and "OCRia-nano model installed" when all is well, otherwise the same message and button as the banners above, including the install button. Changing the language relabels the interface immediately. Changing the LiteParse executable triggers a new engine check.
+The Settings window also shows the engine status under the heading "Engine": "LiteParse found (version 2.26.0)" and "OCRia-nano model installed" when all is well, otherwise the same message and buttons as the banners above, including **Install LiteParse** and **Install the OCRia-nano model**. Changing the language relabels the interface immediately, and changing the appearance repaints the window at once. Changing the LiteParse executable triggers a new engine check.
 
-The settings are stored in a TOML file: `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu and `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows. If you edit it by hand, out-of-range numbers are clamped to the nearest allowed value when the app starts, a single invalid field falls back to its own default and keeps the others, and an unreadable file makes the app fall back to the defaults. Deleting the file resets everything.
+The settings are stored in a TOML file: `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu and `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows. If you edit it by hand, out-of-range numbers are clamped to the nearest allowed value when the app starts, a single invalid field falls back to its own default and keeps the others, and an unreadable file makes the app fall back to the defaults. Deleting the file resets everything. Two keys are worth knowing: `theme` holds the appearance (`"light"`, `"dark"` or `"system"`), and `liteparse_install_asked` records that you answered the first-launch dialog (`true` or `false`). Set it back to `false` and the dialog returns at the next launch, provided no `lit` is found.
 
 ## How do I convert a password-protected PDF?
 
@@ -161,15 +189,19 @@ The password is kept in memory only and is not written to `settings.toml`. It do
 
 ### Why does the app say LiteParse (`lit`) was not found?
 
-The app looked for `lit` on your `PATH` and, if you set one, at the configured path, and found nothing. Install it with `cargo install liteparse`, then restart the app. If `lit` is installed in a folder that is not on your `PATH`, set that file in **Settings**, **LiteParse executable**.
+The app looked for `lit` in three places, in this order: the file set in **Settings**, **LiteParse executable** (if you set one), your `PATH`, and the `bin` folders of cargo (`$CARGO_HOME/bin`, then `~/.cargo/bin`; `%USERPROFILE%\.cargo\bin` on Windows). It found no LiteParse. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**: the app finds a `lit` in cargo's `bin` folder without a restart. The app reads your `PATH` once, when it starts, so restart it after changing the `PATH`. If `lit` is installed in another folder, set that file in **Settings**, **LiteParse executable**.
 
 ### Why does the app say `lit` is not LiteParse?
 
-The `lit` the app found did not print "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Run `cargo install liteparse`, then in **Settings** choose **Browse…** next to **LiteParse executable** and select `~/.cargo/bin/lit`. You can also move `~/.cargo/bin` before `/usr/bin` in your `PATH`.
+None of the `lit` programs the app found printed "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Click **Install LiteParse** in the banner, or run `cargo install liteparse` in a terminal and click **Retry**. The app tries every `lit` in the order given above and keeps the first that is LiteParse, so the LLVM `lit` that comes first on your `PATH` does not matter once LiteParse is in `~/.cargo/bin`. To use a `lit` kept elsewhere, choose **Browse…** next to **LiteParse executable** in **Settings**.
 
 ### Why does the app say the model is not installed or incomplete?
 
 The app runs `lit models list` and requires a line starting with `ocria-nano@` that is not marked `(incomplete`. If there is none, or the line is marked incomplete, use **Install the OCRia-nano model**. Conversions stay blocked until the check passes.
+
+### Why did the LiteParse installation fail?
+
+The banner "LiteParse could not be installed" shows the last lines of cargo's error output, in English. Possible causes are a network or firewall that blocks one of the hosts listed under "Is it safe to let OCRia-nano Desktop install LiteParse?", and a missing CMake or C++ compiler. Fix the cause, then click **Retry**. To read the full output, run the command from the dialog in a terminal: `cargo install liteparse --version =2.26.0 --locked`.
 
 ### Why did the model installation fail?
 
@@ -193,7 +225,40 @@ Close the app and delete `settings.toml` (see its location above). The app start
 
 ### Does OCRia-nano Desktop need an internet connection?
 
-Only once, to download the OCRia-nano model with `lit models pull ocria-nano`. After that, conversions work offline. The app makes no network calls of its own, and `lit` disables ONNX Runtime telemetry.
+Only to install two things, once each, and only after your click: LiteParse (`cargo install`, from crates.io and github.com) and the OCRia-nano model (`lit models pull ocria-nano`). After that, conversions work offline. The app makes no network calls itself, and `lit` disables ONNX Runtime telemetry. The two downloads are child processes of the app, and you can run both commands in a terminal instead.
+
+### Is it safe to let OCRia-nano Desktop install LiteParse?
+
+Nothing runs before you click **Install** in the dialog or the banner. The app starts one fixed command, shown in the dialog: `cargo install liteparse --version =2.26.0 --locked`. No shell is involved, and no text you type reaches the command. `--version =2.26.0` selects the version the app is tested with, and `--locked` makes cargo use the dependency versions that LiteParse published. The command runs with your own user rights and installs `lit` for your account only. **Cancel** stops it, and so does closing the window. The command runs from your home folder, so neither the folder the app was started from nor a file that another user left in a shared folder such as `/tmp` can change the Rust toolchain or the configuration it uses (if the app cannot find your home folder, it uses your temporary folder instead), and cargo's colours are turned off so that its messages are plain text. The command downloads and keeps files in these places:
+
+| What | Downloaded from | Kept in, by default |
+|---|---|---|
+| LiteParse and its Rust dependencies | crates.io | The `registry` folder of cargo; `lit` itself goes to cargo's `bin` folder |
+| PDFium, the library that reads PDFs | github.com (releases of `run-llama/pdfium-binaries`) | `~/.cache/pdfium-rs` on Ubuntu, `%LOCALAPPDATA%\pdfium-rs` on Windows |
+| Source code of Tesseract and Leptonica, and OCR data files | github.com | `~/.tesseract-rs` on Ubuntu, `%APPDATA%\tesseract-rs` on Windows |
+| Files made while compiling | nothing is downloaded | A `cargo-install…` folder in your temporary folder (`/tmp` on Ubuntu, `%TEMP%` on Windows), deleted when cargo ends normally |
+
+The last two downloads come from the build scripts of two dependencies that LiteParse 2.26.0 locks (`liteparse-pdfium-sys` 1.19.0 and `tesseract-rs` 0.5.1). The app does not control them.
+
+If a firewall blocks the installation, allow these hosts for this one step: `index.crates.io` and `static.crates.io` (the crates), `github.com`, and the hosts to which GitHub redirects its downloads: `codeload.github.com` (source archives), `raw.githubusercontent.com` (data files) and `objects.githubusercontent.com` (release files such as PDFium; GitHub has also served release files from `release-assets.githubusercontent.com`). This list comes from the addresses in the build scripts and from the way GitHub redirects them. It was not captured from a real installation, and GitHub can change the hosts it redirects to. If the installation still fails on a download, the error in the banner usually names the address that was blocked.
+
+Cargo compiles in a folder named `cargo-install…` in your temporary folder and deletes it when it ends normally. **Cancel** and closing the window kill cargo in the middle of the build, so it cannot clean up: the folder may stay behind, and you can delete it by hand.
+
+### What if I have no Rust on my computer?
+
+Start the installation anyway (**Install** in the dialog, **Install LiteParse** in the banner). The banner then reads "Rust is required to install LiteParse" and links to [rustup.rs](https://rustup.rs). Install Rust, then click **Retry** in the app. It looks for `cargo` in cargo's `bin` folder (`~/.cargo/bin`, or `%USERPROFILE%\.cargo\bin` on Windows) as well as on the `PATH`, so you do not need to restart it. Rust is needed only for the installation that the app runs: if you already have LiteParse, for example from npm or pip, set the path of its `lit` in **Settings**, **LiteParse executable**.
+
+### Which theme does OCRia-nano Desktop use by default?
+
+The light theme: a white window with a light blue drop zone and a dashed blue border. The zone turns a stronger blue while files hover over the window.
+
+![OCRia-nano Desktop in the light theme, the default: a white window, a light blue drop zone with a dashed blue border, and a list with two finished files, one failed, one converting and one waiting](images/main-window.png)
+
+### Can I change the theme of OCRia-nano Desktop?
+
+Yes. Open the menu (☰), choose **Settings**, then pick **Light**, **Dark** or **System** in **Appearance**. The window changes at once and the choice is saved as `theme` in `settings.toml`. **System** follows the light or dark mode of your operating system, and uses dark when the system does not say.
+
+![OCRia-nano Desktop in the dark theme: a dark window and a dark blue drop zone with a dashed blue border, with the same file list as the light theme](images/main-window.dark.png)
 
 ### Can I add files while others are converting?
 

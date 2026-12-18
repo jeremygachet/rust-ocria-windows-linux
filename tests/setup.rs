@@ -6,8 +6,10 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use ocria_nano_desktop::engine::CancelToken;
+use ocria_nano_desktop::engine::search::SearchPlaces;
 use ocria_nano_desktop::engine::setup::{
-    LitStatus, ModelStatus, detect_engine, model_status, probe_lit, pull_model, resolve_lit,
+    LitStatus, ModelStatus, detect_engine, detect_engine_in, lit_candidates, model_status,
+    probe_lit, pull_model,
 };
 
 /// A fake `lit` in a fresh tempdir, scripted by `conf`.
@@ -45,21 +47,14 @@ fn probe_reports_a_program_that_cannot_run_as_not_found() {
 }
 
 #[test]
-fn a_configured_path_that_does_not_exist_falls_back_to_the_path_lookup() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let nonexistent = dir.path().join("nope").join("lit");
-    let resolved = resolve_lit(Some(&nonexistent));
-    assert_ne!(resolved.as_deref(), Some(nonexistent.as_path()));
-    assert_eq!(resolved, resolve_lit(None));
-}
-
-#[test]
-fn a_configured_fake_lit_is_resolved_and_probed() {
+fn a_configured_fake_lit_is_a_candidate_and_is_probed() {
     let (_dir, lit) = fake_lit("");
-    let resolved = resolve_lit(Some(&lit)).expect("a configured file is resolved");
-    assert_eq!(resolved, lit);
     assert_eq!(
-        probe_lit(&resolved),
+        lit_candidates(Some(&lit), &SearchPlaces::default()),
+        std::slice::from_ref(&lit)
+    );
+    assert_eq!(
+        probe_lit(&lit),
         LitStatus::Found {
             program: lit,
             version: "2.26.0".into()
@@ -178,11 +173,194 @@ fn detection_reports_a_missing_or_incomplete_model() {
     }
 }
 
+/// A fake `lit` in `<root>/<folder>`, scripted by `conf`.
+fn fake_lit_in_folder(root: &Path, folder: &str, conf: &str) -> std::path::PathBuf {
+    let dir = root.join(folder);
+    std::fs::create_dir_all(&dir).expect("create the folder");
+    support::fake_lit_in(&dir, conf)
+}
+
+/// Places whose `PATH` is `<root>/on-path` and whose cargo folder is `<root>/cargo-home/bin`.
+fn places_in(root: &Path) -> SearchPlaces {
+    SearchPlaces {
+        path: Some(std::env::join_paths([root.join("on-path")]).expect("join the PATH")),
+        cargo_home: Some(root.join("cargo-home")),
+        home: None,
+    }
+}
+
+/// The file a found `lit` is, whatever its spelling: on Windows the `PATH` lookup appends the
+/// extension as `PATHEXT` spells it (`.EXE`), the file system does not care.
+fn program_of(lit: &LitStatus) -> std::path::PathBuf {
+    let LitStatus::Found { program, .. } = lit else {
+        panic!("LiteParse was not found: {lit:?}");
+    };
+    std::fs::canonicalize(program).expect("the program exists")
+}
+
+fn found(program: &Path) -> LitStatus {
+    LitStatus::Found {
+        program: program.to_path_buf(),
+        version: "2.26.0".into(),
+    }
+}
+
 #[test]
 fn detection_recognises_a_lit_that_is_not_liteparse() {
     let (_dir, lit) = fake_lit("help=llvm\n");
     assert_eq!(
-        detect_engine(Some(&lit)),
+        detect_engine_in(Some(&lit), &SearchPlaces::default()),
         (LitStatus::NotLiteParse(lit), ModelStatus::Missing)
+    );
+}
+
+#[test]
+fn nothing_to_run_is_not_found() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let missing = root.path().join("nope").join("lit");
+    assert_eq!(
+        detect_engine_in(Some(&missing), &places_in(root.path())),
+        (LitStatus::NotFound, ModelStatus::Missing)
+    );
+}
+
+#[test]
+fn a_liteparse_installed_by_cargo_is_found_although_it_is_not_on_the_path() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "models=missing\n");
+
+    assert_eq!(
+        detect_engine_in(None, &places_in(root.path())),
+        (found(&installed), ModelStatus::Missing)
+    );
+}
+
+#[test]
+fn the_llvm_lit_on_the_path_does_not_hide_the_liteparse_of_cargo() {
+    let root = tempfile::tempdir().expect("tempdir");
+    fake_lit_in_folder(root.path(), "on-path", "help=llvm\n");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+
+    let (lit, _) = detect_engine_in(None, &places_in(root.path()));
+
+    assert_eq!(lit, found(&installed));
+}
+
+/// The files `programs` are, whatever their spelling (see [`program_of`]).
+fn canonical(programs: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    programs
+        .iter()
+        .map(|program| std::fs::canonicalize(program).expect("the program exists"))
+        .collect()
+}
+
+#[test]
+fn every_lit_of_the_path_is_a_candidate_in_path_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let first = fake_lit_in_folder(root.path(), "path-first", "help=llvm\n");
+    let second = fake_lit_in_folder(root.path(), "path-second", "");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+    let places = SearchPlaces {
+        path: Some(
+            std::env::join_paths([
+                root.path().join("path-first"),
+                root.path().join("path-second"),
+            ])
+            .expect("join the PATH"),
+        ),
+        cargo_home: Some(root.path().join("cargo-home")),
+        home: None,
+    };
+
+    assert_eq!(
+        canonical(&lit_candidates(None, &places)),
+        canonical(&[first, second, installed])
+    );
+}
+
+#[test]
+fn the_llvm_lit_ahead_of_liteparse_on_the_path_does_not_hide_it() {
+    let root = tempfile::tempdir().expect("tempdir");
+    fake_lit_in_folder(root.path(), "llvm", "help=llvm\n");
+    let liteparse = fake_lit_in_folder(root.path(), "launcher", "");
+    let places = SearchPlaces {
+        path: Some(
+            std::env::join_paths([root.path().join("llvm"), root.path().join("launcher")])
+                .expect("join the PATH"),
+        ),
+        cargo_home: None,
+        home: None,
+    };
+
+    let (lit, _) = detect_engine_in(None, &places);
+
+    assert_eq!(
+        program_of(&lit),
+        std::fs::canonicalize(liteparse).expect("the program exists")
+    );
+}
+
+#[test]
+fn the_candidates_are_tried_in_order_configured_then_path_then_cargo() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let configured = fake_lit_in_folder(root.path(), "configured", "");
+    let on_path = fake_lit_in_folder(root.path(), "on-path", "");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+    let places = places_in(root.path());
+
+    assert_eq!(
+        detect_engine_in(Some(&configured), &places).0,
+        found(&configured)
+    );
+    assert_eq!(
+        program_of(&detect_engine_in(None, &places).0),
+        std::fs::canonicalize(&on_path).expect("the program exists")
+    );
+    std::fs::remove_file(&on_path).expect("remove the lit of the PATH");
+    assert_eq!(detect_engine_in(None, &places).0, found(&installed));
+}
+
+#[test]
+fn a_configured_lit_that_is_not_liteparse_gives_way_to_a_later_liteparse() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let configured = fake_lit_in_folder(root.path(), "configured", "help=llvm\n");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+
+    let (lit, model) = detect_engine_in(Some(&configured), &places_in(root.path()));
+
+    assert_eq!(lit, found(&installed));
+    // The model is the one of the lit that won.
+    assert_eq!(
+        model,
+        ModelStatus::Installed {
+            version: "1.5.2".into()
+        }
+    );
+}
+
+#[test]
+fn without_liteparse_the_first_lit_that_ran_is_reported() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let configured = fake_lit_in_folder(root.path(), "configured", "help=llvm\n");
+    fake_lit_in_folder(root.path(), "on-path", "help=llvm\n");
+    fake_lit_in_folder(root.path(), "cargo-home/bin", "help=llvm\n");
+
+    assert_eq!(
+        detect_engine_in(Some(&configured), &places_in(root.path())),
+        (LitStatus::NotLiteParse(configured), ModelStatus::Missing)
+    );
+}
+
+#[test]
+fn a_candidate_that_cannot_be_started_is_skipped() {
+    let root = tempfile::tempdir().expect("tempdir");
+    // A file that is not a program, then the LiteParse of cargo.
+    let broken = root.path().join("broken-lit");
+    std::fs::write(&broken, "not a program").expect("write the file");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+
+    assert_eq!(
+        detect_engine_in(Some(&broken), &places_in(root.path())).0,
+        found(&installed)
     );
 }

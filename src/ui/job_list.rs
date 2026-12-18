@@ -3,20 +3,20 @@
 use std::path::Path;
 use std::time::Duration;
 
-use egui::{Align, CollapsingHeader, Color32, Label, Layout, Response, RichText, Ui, vec2};
+use egui::{Align, CollapsingHeader, Label, Layout, Response, RichText, Ui, vec2};
 
 use super::UiAction;
 use crate::app_state::{JobRow, JobState};
 use crate::engine::ConversionError;
 use crate::i18n::{Lang, Msg, t};
 use crate::queue::JobError;
+use crate::theme::Palette;
 use crate::tour::{SIM_FILES, SimState, simulated_states};
 
 /// Width of the column holding the state of a row.
 const STATE_COLUMN_WIDTH: f32 = 170.0;
 /// How often the simulated batch redraws to move on in time.
 const SIMULATION_REPAINT: Duration = Duration::from_millis(100);
-const DONE_COLOR: Color32 = Color32::from_rgb(0x2e, 0xa0, 0x43);
 
 /// What a row shows, whether it stands for a real job or for a simulated one.
 enum RowView<'a> {
@@ -120,7 +120,8 @@ fn show_state(ui: &mut Ui, lang: Lang, view: &RowView<'_>) {
             ui.label(t(lang, Msg::StateConverting));
         }
         RowView::Done { .. } => {
-            ui.label(RichText::new(format!("✔ {}", t(lang, Msg::StateDone))).color(DONE_COLOR));
+            let success = Palette::for_dark_mode(ui.visuals().dark_mode).success;
+            ui.label(RichText::new(format!("✔ {}", t(lang, Msg::StateDone))).color(success));
         }
         RowView::Failed(_) => {
             let text = format!("✖ {}", t(lang, Msg::StateFailed));
