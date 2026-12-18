@@ -11,7 +11,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 | Operating system | Windows 10 or 11 (x86_64), or Ubuntu 22.04 or later (x86_64). macOS is not tested. |
 | Rust toolchain | Needed to install LiteParse with `cargo`, and to build the app from source. |
 | LiteParse | Provides the `lit` command that does the conversion. |
-| OCRia-nano model | About 60 MB, downloaded once with `lit models pull ocria-nano` <!-- verify -->. |
+| OCRia-nano model | About 60 MB, downloaded once with `lit models pull ocria-nano`. |
 | Hardware | A CPU is enough. OCRia-nano is a small model of 8 to 32 million parameters. |
 
 ## How do I install LiteParse, the model and the app?
@@ -28,7 +28,7 @@ Run this in a terminal:
 cargo install liteparse
 ```
 
-The command puts `lit` in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows), which rustup adds to your `PATH`. To check the result, run `lit --help`. The first line must start with "OSS document parsing tool" <!-- verify -->. npm and pip also provide a `lit` launcher; the app accepts any `lit` that prints that line. The [LiteParse repository](https://github.com/run-llama/liteparse) <!-- verify --> describes these options.
+The command puts `lit` in Cargo's `bin` folder (`~/.cargo/bin` on Ubuntu, `%USERPROFILE%\.cargo\bin` on Windows), which rustup adds to your `PATH`. To check the result, run `lit --help`. The first line must start with "OSS document parsing tool". npm and pip also provide a `lit` launcher; the app accepts any `lit` that prints that line. The [LiteParse repository](https://github.com/run-llama/liteparse) describes these options.
 
 On Ubuntu, LLVM's test runner is also called `lit`. If it comes first on your `PATH`, see "Why does the app say `lit` is not LiteParse?" below.
 
@@ -36,16 +36,16 @@ On Ubuntu, LLVM's test runner is also called `lit`. If it comes first on your `P
 
 Neither the app nor LiteParse bundles the model; `lit` downloads it once. There are two ways:
 
-- In the app: when the model is missing, the drop zone is replaced by the message "The OCRia-nano model is not installed" and a button, **Install the OCRia-nano model** <!-- verify -->. While it installs, the app shows "Installing OCRia-nano…" and the last progress line from `lit`. There is no cancel button; closing the app aborts the download. If the download fails, the app shows the error text and a **Retry** button.
+- In the app: when the model is missing, the drop zone is replaced by the message "The OCRia-nano model is not installed" and a button, **Install the OCRia-nano model**. While it installs, the app shows "Installing OCRia-nano…" and the last progress line from `lit`. There is no cancel button; closing the app aborts the download. If the download fails, the app shows the error text and a **Retry** button.
 - In a terminal: `lit models pull ocria-nano`.
 
-The download comes from `huggingface.co` (the model) and from `github.com` and `api.nuget.org` (ONNX Runtime) <!-- verify -->. If a firewall blocks them, allow those hosts for this one step. Afterwards, conversions work offline. `lit` prints a licence notice during the download; read it, because the model weights have their own licence (see the FAQ below).
+The download comes from `huggingface.co` (the model) and from `github.com` and `api.nuget.org` (ONNX Runtime). If a firewall blocks them, allow those hosts for this one step. Afterwards, conversions work offline. `lit` prints a licence notice during the download; read it, because the model weights have their own licence (see the FAQ below).
 
 ### Install the app
 
 There is no installer yet; the app is a single executable file. Choose one way:
 
-- Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions) <!-- verify -->. GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
+- Download the artifact `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions). GitHub asks you to sign in to download artifacts, keeps them for a limited time, and the archive does not keep the executable permission: on Ubuntu run `chmod +x ocria-nano-desktop` after unzipping.
 - Build it from a clone of the repository: `cargo install --path .`. Ubuntu needs a few system libraries for this; the [technical guide](technical.en.md) lists them.
 
 ## What happens at the first launch?
@@ -59,9 +59,11 @@ The app first checks LiteParse and the model, which takes a moment; the screen r
 | The OCRia-nano model is not installed | `lit` is fine, the model is not downloaded | Click **Install the OCRia-nano model**. |
 | The OCRia-nano model is incomplete | A previous download stopped halfway | Install the model again with the same button. |
 
+The app accepts no files while a banner is showing. The banners for a missing or non-LiteParse `lit` also offer a **Retry** button that checks again.
+
 ### What is in the guided tour?
 
-On the first launch, a tour with four steps dims the window except for one element and shows a short callout. The counter reads `1 / 4` to `4 / 4`. **Back** and **Next** move between steps, **Skip** closes the tour, and **Finish** replaces **Next** on the last step <!-- verify -->.
+On the first launch, a tour with four steps dims the window except for one element and shows a short callout. The counter reads `1 / 4` to `4 / 4`. **Back** and **Next** move between steps, **Skip** closes the tour, and **Finish** replaces **Next** on the last step.
 
 | Step | Highlighted element | Callout |
 |---|---|---|
@@ -70,15 +72,19 @@ On the first launch, a tour with four steps dims the window except for one eleme
 | 3 | Destination button | Pick the folder where results are written. |
 | 4 | Menu button (☰) | Settings, help and this tour live here. |
 
-During step 4 the file list shows three sample rows, `report.pdf`, `invoice.pdf` and `scan.pdf`, going from Waiting to Converting to Done on a timer <!-- verify -->. The tour is a simulation: it starts no process and reads or writes no file. It works even when `lit` or the model is missing. Real drops are ignored while it is open.
+During step 4 the file list shows three sample rows, `report.pdf`, `invoice.pdf` and `scan.pdf`, going from Waiting to Converting to Done on a timer that restarts every five seconds. The tour is a simulation: it starts no process and reads or writes no file. It works even when `lit` or the model is missing. Real drops are ignored while it is open.
 
 Finishing or skipping the tour records that you have seen it. To replay it, open the menu (☰) and choose **Show demo**.
+
+## Demo tour and help: how do I open them?
+
+The menu button (☰) at the top right of the window has three entries: **Settings**, **Help** and **Show demo**. **Show demo** replays the guided tour from its first step, whether or not you have seen it. **Help** opens a resizable window, in the current interface language, with five collapsible sections: "How it works", "Installing LiteParse and the model", "Output formats", "Settings explained" and "Troubleshooting". The text is a condensed version of this guide and is bundled in the app, so it works offline. The link **Read the full user guide** at the bottom opens this guide on GitHub in the same language. Starting the tour closes the settings and help windows so that they do not hide the elements it points at.
 
 ## How do I convert PDFs?
 
 1. **Choose the format.** The list offers Markdown (default), Text and JSON. The choice is remembered and applies to the files you add afterwards.
-2. **Choose the destination folder.** The **Destination** button shows the current folder, and the full path as a tooltip. Click it to pick another one. The first-launch default is your Documents folder, or your home folder if there is none <!-- verify -->.
-3. **Add PDFs.** Drag them onto the window, or click the drop zone and pick files in the dialog (multi-select). The zone highlights while files hover over the window. The line under the drop zone shows how many files fit, for example "up to 10 files at once".
+2. **Choose the destination folder.** The folder button next to **Destination** shows the last folder name of the current destination, for example `…/Documents`, and the full path as a tooltip. Click it to pick another folder. The first-launch default is your Documents folder, or your home folder if there is none.
+3. **Add PDFs.** Drag them onto the window, or click the drop zone, which reads "Drop PDFs here or click to browse", and pick files in the dialog (multi-select). The zone highlights while files hover over the window. The line under the drop zone shows how many files fit, for example "up to 10 files at once".
 4. **Watch the list.** Conversion starts immediately; there is no start button.
 
 Each file gets one row:
@@ -87,22 +93,22 @@ Each file gets one row:
 |---|---|
 | Waiting | In the queue. |
 | Converting… | `lit` is running on it. |
-| Done | The output file is written. The row shows its name and an **Open folder** button. |
-| Failed | The conversion did not finish. **Details** expands the reason: a translated message, the heading "Details from LiteParse" and the last 20 lines that `lit` wrote to stderr, in English <!-- verify -->. |
+| Done | The output file is written. The row shows its name and a 📂 button whose tooltip reads **Open folder**. |
+| Failed | The conversion did not finish. **Details** expands the reason: a translated message, the heading "Details from LiteParse" and the last 20 lines that `lit` wrote to stderr, in English. |
 
 **Clear finished** appears when at least one row is done or failed, and removes those rows.
 
 ### In what order are files converted?
 
-Strictly in the order they were added, two at a time by default. The queue never starts a file before an earlier one has started. You can change the number of parallel conversions in the settings; a new value applies to the next file that starts, and running conversions are not interrupted <!-- verify -->.
+Strictly in the order they were added, two at a time by default. The queue never starts a file before an earlier one has started. You can change the number of parallel conversions in the settings; a new value applies to the next file that starts, and running conversions are not interrupted.
 
 ### What if I add too many files, or the wrong ones?
 
-The app keeps files whose name ends in `.pdf`, in any letter case, and ignores folders and other file types. It also ignores a file that is already waiting or running. The limit, 10 files by default, counts waiting plus running files; finished rows do not count. When you add more than fit, the app accepts files in the order you gave them up to the limit. A short notice reports what was left out, for example "3 files ignored: 2 not PDF, 1 over the limit" <!-- verify -->.
+The app keeps files whose name ends in `.pdf`, in any letter case, and ignores folders and other file types. It also ignores a file that is already waiting or running. The limit, 10 files by default, counts waiting plus running files; finished rows do not count. When you add more than fit, the app accepts files in the order you gave them up to the limit. A short notice under the drop zone reports what was left out, for example "3 files ignored: 2 not PDF, 1 over the limit"; files already in the list count as "already in the list". The notice disappears after about six seconds.
 
 ### Where do the files go, and what are they called?
 
-Into the destination folder, named after the PDF: `report.pdf` becomes `report.md`, `report.txt` or `report.json` depending on the format. The app never overwrites. If the name exists, it writes `report (1).md`, then `report (2).md`, and so on. Two files with the same name from different folders get different outputs, even when they run in parallel <!-- verify -->. Accents, spaces and parentheses in names are kept: `Relevé été 2026 (copie).pdf` gives `Relevé été 2026 (copie).md`.
+Into the destination folder, named after the PDF: `report.pdf` becomes `report.md`, `report.txt` or `report.json` depending on the format. The app never overwrites. If the name exists, it writes `report (1).md`, then `report (2).md`, and so on. Two files with the same name from different folders get different outputs, even when they run in parallel. Accents, spaces and parentheses in names are kept: `Relevé été 2026 (copie).pdf` gives `Relevé été 2026 (copie).md`.
 
 The destination must exist when a file starts converting. If you deleted the folder after adding the file, that row fails with "The destination folder does not exist" and the next rows continue.
 
@@ -124,32 +130,30 @@ Running conversions stop, partial output files are deleted and waiting files are
 
 ## What can I change in the settings?
 
-Open the menu (☰), then **Settings**. Changes are saved as soon as you make them. A field with an invalid value shows "Invalid value" in red and keeps its previous value.
+Most settings are in the Settings window: open the menu (☰), then **Settings**. The output format and the destination folder are on the main screen. Changes are saved as soon as you make them. A text field with an invalid value shows "Invalid value" in red and keeps its previous value.
 
-| Setting | Default | Allowed values | Saved |
-|---|---|---|---|
-| Output format | Markdown | Markdown, Text, JSON | Yes |
-| Destination folder | Documents folder | An existing folder when the file starts | Yes |
-| Parallel conversions | 2 | 1 to 16 | Yes |
-| Maximum PDFs at once | 10 | 1 to 500 | Yes |
-| OCR language | `eng` | Lowercase letters, `_` and `+`, for example `eng`, `fra+eng` | Yes |
-| Pages to convert | Empty (all pages) | Ranges such as `1-5,10` | Yes |
-| PDF password | Empty | Any text | No, memory only |
-| LiteParse executable | Automatic (`PATH`) | A file that exists | Yes |
-| Language | System language if French, otherwise English | English, Français | Yes |
-| Demo tour seen | No | Not shown in the window | Yes |
+| Setting | Where | Default | Allowed values | Saved |
+|---|---|---|---|---|
+| Output format | Main screen | Markdown | Markdown, Text, JSON | Yes |
+| Destination folder | Main screen | Documents folder | An existing folder when the file starts | Yes |
+| Parallel conversions | Settings window | 2 | 1 to 16 | Yes |
+| Maximum PDFs at once | Settings window | 10 | 1 to 500 | Yes |
+| OCR language | Settings window | `eng` | Lowercase letters, `_` and `+`, for example `eng`, `fra+eng` | Yes |
+| Pages to convert | Settings window | Empty (all pages) | Ranges such as `1-5,10` | Yes |
+| PDF password | Settings window | Empty | Any text | No, memory only |
+| LiteParse executable | Settings window | Automatic (`PATH`) | A file that exists | Yes |
+| Language | Settings window | System language if French, otherwise English | English, Français | Yes |
+| Demo tour seen | Set when the tour ends | No | Not shown in the window | Yes |
 
-<!-- verify -->
+The Settings window also shows the engine status under the heading "Engine": "LiteParse found (version 2.26.0)" and "OCRia-nano model installed" when all is well, otherwise the same message and button as the banners above, including the install button. Changing the language relabels the interface immediately. Changing the LiteParse executable triggers a new engine check.
 
-The window also shows the engine status: whether `lit` was found and which version, whether the OCRia-nano model is installed, and the install button when it is not. Changing the language relabels the interface immediately. Changing the LiteParse executable triggers a new engine check <!-- verify -->.
-
-The settings are stored in a TOML file: `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu and `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows <!-- verify -->. If you edit it by hand, out-of-range numbers are clamped to the nearest allowed value when the app starts, and an unreadable file makes the app fall back to the defaults. Deleting the file resets everything.
+The settings are stored in a TOML file: `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu and `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows. If you edit it by hand, out-of-range numbers are clamped to the nearest allowed value when the app starts, a single invalid field falls back to its own default and keeps the others, and an unreadable file makes the app fall back to the defaults. Deleting the file resets everything.
 
 ## How do I convert a password-protected PDF?
 
-Open **Settings**, type the password in **PDF password**, then add the file. The app passes it to `lit` with `--password`. One password applies to all files you add while it is set; there is no per-file password in this version.
+Open the menu (☰), then **Settings**, type the password in **PDF password**, then add the file. The app passes it to `lit` with `--password`. One password applies to all files you add while it is set; there is no per-file password in this version.
 
-The password is kept in memory only and is not written to `settings.toml`. It does travel on the command line of the `lit` process, so other users of the same computer can see it in the process list for as long as the conversion runs <!-- verify -->. On a shared machine, use a password you do not reuse, or convert on your own machine.
+The password is kept in memory only and is not written to `settings.toml`. It does travel on the command line of the `lit` process, so other users of the same computer can see it in the process list for as long as the conversion runs. On a shared machine, use a password you do not reuse, or convert on your own machine.
 
 ## Troubleshooting
 
@@ -159,11 +163,11 @@ The app looked for `lit` on your `PATH` and, if you set one, at the configured p
 
 ### Why does the app say `lit` is not LiteParse?
 
-The `lit` the app found did not answer `lit --help` with "OSS document parsing tool" <!-- verify -->. On Ubuntu this is usually LLVM's `lit` test runner. Run `cargo install liteparse`, then in **Settings** choose **Browse…** next to **LiteParse executable** and select `~/.cargo/bin/lit`. You can also move `~/.cargo/bin` before `/usr/bin` in your `PATH`.
+The `lit` the app found did not print "OSS document parsing tool" in answer to `lit --help`. On Ubuntu this is usually LLVM's `lit` test runner. Run `cargo install liteparse`, then in **Settings** choose **Browse…** next to **LiteParse executable** and select `~/.cargo/bin/lit`. You can also move `~/.cargo/bin` before `/usr/bin` in your `PATH`.
 
 ### Why does the app say the model is not installed or incomplete?
 
-The app runs `lit models list` and requires a line starting with `ocria-nano@` that is not marked `(incomplete` <!-- verify -->. If there is none, or the line is marked incomplete, use **Install the OCRia-nano model**. Conversions stay blocked until the check passes.
+The app runs `lit models list` and requires a line starting with `ocria-nano@` that is not marked `(incomplete`. If there is none, or the line is marked incomplete, use **Install the OCRia-nano model**. Conversions stay blocked until the check passes.
 
 ### Why did the model installation fail?
 
@@ -171,13 +175,13 @@ The app shows `lit`'s error text, such as a network error. Check your connection
 
 ### Why did a conversion fail?
 
-Open **Details** on the failed row. The heading "Details from LiteParse" is followed by the last 20 lines of `lit`'s error output, left in English <!-- verify -->. Possible causes include a password-protected PDF (set the password and add the file again) and a damaged PDF.
+Open **Details** on the failed row. The heading "Details from LiteParse" is followed by the last 20 lines of `lit`'s error output, left in English. Possible causes include a password-protected PDF (set the password and add the file again) and a damaged PDF.
 
-The app also reports three failures it detects itself: "The destination folder does not exist.", "LiteParse could not be started." and "LiteParse finished without writing the output file." <!-- verify -->
+The app also reports three failures it detects itself: "The destination folder does not exist.", "LiteParse could not be started." and "LiteParse finished without writing the output file." When `lit` itself fails, the message is "LiteParse reported an error."
 
 ### Why is my file missing from the list?
 
-It was ignored. Check the notice under the drop zone: it counts files that were not PDFs, files already in the list, and files over the limit. Raise **Maximum PDFs at once** in the settings if the limit is the cause.
+It was ignored. Check the notice under the drop zone, which stays for about six seconds: it counts files that were not PDFs, files already in the list, and files over the limit. Raise **Maximum PDFs at once** in the settings if the limit is the cause. If a banner replaces the drop zone, the app accepts no file until the problem it names is fixed.
 
 ### How do I reset the settings?
 
@@ -187,31 +191,31 @@ Close the app and delete `settings.toml` (see its location above). The app start
 
 ### Does OCRia-nano Desktop need an internet connection?
 
-Only once, to download the OCRia-nano model. After that, conversions work offline. The app makes no network calls of its own, and `lit` disables ONNX Runtime telemetry <!-- verify -->.
+Only once, to download the OCRia-nano model with `lit models pull ocria-nano`. After that, conversions work offline. The app makes no network calls of its own, and `lit` disables ONNX Runtime telemetry.
 
 ### Can I add files while others are converting?
 
-Yes. New files join the end of the queue. Files already waiting or running count toward the limit.
+Yes. OCRia-nano Desktop appends new files to the end of the queue. Files already waiting or running count toward the limit.
 
-### Does it convert Word, Excel, PowerPoint files or images?
+### Does OCRia-nano Desktop convert Word, Excel, PowerPoint files or images?
 
-No. This app accepts PDF files only, even though LiteParse itself reads more formats.
+No. OCRia-nano Desktop accepts PDF files only, even though LiteParse itself reads more formats.
 
-### Can I preview or edit the result in the app?
+### Can I preview or edit the result in OCRia-nano Desktop?
 
-No. The app writes the files; open them with the program you prefer through **Open folder**.
+No. OCRia-nano Desktop only writes the files; open them with the program you prefer after clicking the 📂 button (**Open folder**).
 
-### Can I convert only some pages?
+### Can I convert only some pages of a PDF?
 
 Yes. Enter ranges in **Pages to convert** in the settings, for example `1-5,10`. The setting applies to files added afterwards. Leave it empty to convert every page.
 
-### Which languages can the OCR read?
+### Which languages can OCRia-nano Desktop read?
 
-The **OCR language** setting is passed to `lit` as `--ocr-language` <!-- verify -->. The default is `eng`. The accepted codes depend on LiteParse and on the model, so check the LiteParse documentation for your version <!-- verify -->.
+The **OCR language** setting is passed to `lit` as `--ocr-language`. The default is `eng`. The app only checks the format of the code (lowercase letters, `_` and `+`); the languages that work depend on LiteParse and on the model, so check the LiteParse documentation for your version.
 
 ### Is OCRia-nano free for commercial use?
 
-The app is under MIT OR Apache-2.0 and LiteParse under Apache-2.0. The OCRia-nano weights have a separate licence, based on Open RAIL-M, with a commercial-use threshold reported at around 2 million US dollars <!-- verify -->. Read the model card on Hugging Face before using it in a business.
+It depends on your company. The app is under MIT OR Apache-2.0 and LiteParse under Apache-2.0. The OCRia-nano weights have a separate licence, based on Open RAIL-M, with a commercial-use threshold reported at around 2 million US dollars. Read the model card on Hugging Face before using it in a business.
 
 ### Where can I report a problem?
 

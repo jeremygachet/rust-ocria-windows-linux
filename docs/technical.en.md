@@ -6,7 +6,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 
 ## How is the app organised?
 
-One Cargo package holds a library crate and a thin binary <!-- verify -->:
+One Cargo package holds a library crate and a thin binary:
 
 | Part | Name |
 |---|---|
@@ -19,7 +19,7 @@ All logic lives in the library, so tests reach it without a window. The data flo
 ```
                        +---------------------------+
    drop / pick PDFs -> |  ui (egui)                |
-                       |  show(ctx, model)         |
+                       |  show(ui, &mut UiModel)   |
                        |  draws, returns UiAction  |
                        +-------------+-------------+
                                      | UiAction
@@ -45,45 +45,41 @@ All logic lives in the library, so tests reach it without a window. The data flo
 
 Three seams keep the pieces testable:
 
-- `Converter` is a trait with one method, `convert(&ConversionRequest, &CancelToken) -> Result<(), ConversionError>`. The queue knows only the trait. Tests use a fake converter; production uses `LitConverter` <!-- verify -->.
-- `build_args(&ConversionRequest) -> Vec<OsString>` is a pure function. `LitConverter` only spawns the process and waits <!-- verify -->.
-- `AppState` holds everything the screen shows and changes through pure functions. `show` draws from it and returns `UiAction` values; it has no side effects. `OcriaApp` performs the side effects <!-- verify -->.
+- `Converter` is a trait with one method, `convert(&ConversionRequest, &CancelToken) -> Result<(), ConversionError>`. The queue knows only the trait. Tests use a fake converter; production uses `LitConverter`.
+- `build_args(&ConversionRequest) -> Vec<OsString>` is a pure function. `LitConverter` only spawns the process and waits.
+- `AppState` holds the job rows, the notice and the engine status, and changes through plain methods that need no window. `UiModel` wraps it with the settings, the open windows and the tour. `show(ui, &mut UiModel)` draws from it and returns `UiAction` values; apart from what the user edits in the settings window, it changes nothing. `OcriaApp` in `src/ui/app.rs` performs the side effects: queue, engine checks, model download, file dialogs and the settings file.
 
 ## Where is each module?
 
 | Path | Role |
 |---|---|
 | `src/main.rs` | eframe bootstrap: logger, window size, `run_native` |
-| `src/lib.rs` | Module declarations, crate version |
+| `src/lib.rs` | Module declarations, `#![forbid(unsafe_code)]`, crate version |
 | `src/format.rs` | `OutputFormat`: command-line value and file extension |
 | `src/settings.rs` | `Settings`, defaults, clamping, TOML load and save |
 | `src/intake.rs` | Filter, deduplicate and limit dropped paths |
 | `src/output_path.rs` | Collision-free output path |
 | `src/engine/mod.rs` | `Converter` trait, `ConversionRequest`, `ConversionError`, `CancelToken` |
-| `src/engine/process.rs` | Cancellable process runner, stderr tail |
+| `src/engine/process.rs` | Cancellable process-group runner, stderr tail |
 | `src/engine/lit.rs` | `LitConverter` and `build_args` |
 | `src/engine/setup.rs` | Detect `lit`, read the model status, pull the model |
 | `src/queue.rs` | FIFO queue with a bounded set of running jobs |
 | `src/app_state.rs` | UI-independent state and its reducers |
 | `src/i18n.rs` | `Lang`, `Msg`, translations, locale detection |
 | `src/tour.rs` | Demo tour state machine and simulated timeline |
-| `src/ui/` | `mod.rs`, `drop_zone.rs`, `job_list.rs`, `engine_banner.rs`, `settings_panel.rs`, `menu.rs`, `help.rs`, `tour_overlay.rs` |
+| `src/ui/` | `mod.rs` (`show`, `UiModel`, `UiAction`), `app.rs` (`OcriaApp`), `drop_zone.rs`, `job_list.rs`, `engine_banner.rs`, `settings_panel.rs`, `menu.rs`, `help.rs`, `dialog.rs`, `tour_overlay.rs` |
 | `src/bin/fake_lit.rs` | Test-only stand-in for `lit`, built with the `fake-lit` feature |
 | `tests/` | Integration tests and `tests/support/mod.rs` |
 
-<!-- verify -->
-
 ## How does the app call `lit`?
 
-The app never builds a shell command. `build_args` returns a list of `OsString` values that go straight to the process, so paths with spaces, accents and parentheses reach `lit` byte for byte <!-- verify -->. The arguments are always:
+The app never builds a shell command. `build_args` returns a list of `OsString` values that go straight to the process, so paths with spaces, accents and parentheses reach `lit` byte for byte. The arguments are always:
 
 ```
 lit parse <input> --format <markdown|text|json> -o <output>
     --ocr-backend ocria-nano --ocr-language <lang>
     [--target-pages <pages>] [--password <password>] -q
 ```
-
-<!-- verify -->
 
 | Flag | Meaning |
 |---|---|
@@ -95,23 +91,21 @@ lit parse <input> --format <markdown|text|json> -o <output>
 | `--password` | Passed only when a password is set |
 | `-q` | Quiet |
 
-<!-- verify -->
-
 The app never passes `--extract-images`, so `lit` writes the single output file and nothing else. These flags were checked against the LiteParse 2.26.0 source (`src/main.rs` and `src/models.rs` of the `liteparse` crate).
 
 ### How does the app recognise LiteParse and the model?
 
-- **Finding `lit`.** `resolve_lit` uses the configured path if it is a file, otherwise looks `lit` up on `PATH` with the `which` crate <!-- verify -->.
-- **Telling LiteParse from LLVM's `lit`.** `probe_lit` runs `lit --help` and requires "OSS document parsing tool" in stdout. It then runs `lit --version` and reads the version (`lit 2.26.0` gives `2.26.0`) <!-- verify -->.
-- **Model status.** `model_status` runs `lit models list`. The model is ready when a line starts with `ocria-nano@` and does not contain `(incomplete`. A line with `(incomplete` gives `Incomplete`; anything else, or any error, gives `Missing` <!-- verify -->.
-- **Installing the model.** `pull_model` runs `lit models pull ocria-nano`, forwards each stderr line to the UI and returns the stderr tail as the error message on failure. It downloads from `huggingface.co`, `github.com` and `api.nuget.org`; it is the only code path that touches the network <!-- verify -->.
-- **No model, no conversion.** `AppState::can_convert` is true only when the engine status is `Ready`, and `add_files` accepts nothing otherwise <!-- verify -->.
+- **Finding `lit`.** `resolve_lit` uses the configured path if it is a file; otherwise, including when the configured path does not exist, it looks `lit` up on `PATH` with the `which` crate.
+- **Telling LiteParse from LLVM's `lit`.** `probe_lit` runs `lit --help` and requires "OSS document parsing tool" in stdout. It then runs `lit --version` and reads the version (`lit 2.26.0` gives `2.26.0`). A program that cannot run gives `NotFound`, one without the marker gives `NotLiteParse`.
+- **Model status.** `model_status` runs `lit models list` and passes stdout to `parse_models_list`. The model is ready (`Installed`, with its version) when a line starts with `ocria-nano@` and does not contain `(incomplete`. If every such line contains `(incomplete`, the status is `Incomplete`; anything else, or a failing `lit models list`, gives `Missing`.
+- **Installing the model.** `pull_model` runs `lit models pull ocria-nano`, forwards each stderr line to the UI and returns the stderr tail as the error message on failure. `lit` downloads from `huggingface.co`, `github.com` and `api.nuget.org`; this is the only place where the app asks `lit` to download anything.
+- **No model, no conversion.** `AppState::can_convert` is true only when the engine status is `Ready`, and `add_files` accepts nothing otherwise.
 
 ### How are processes started and stopped?
 
-`run_cancellable` in `src/engine/process.rs` starts every child, `lit parse` and `lit models pull`, through the `command-group` crate: a process group on Linux, a Job Object on Windows. Killing the child therefore kills its whole tree, which matters because the npm and pip launchers of `lit` may start a second process <!-- verify -->.
+`run_cancellable` in `src/engine/process.rs` starts every child, `lit parse` and `lit models pull`, through the `command-group` crate: a process group on Linux, a Job Object on Windows. Killing the child therefore kills its whole tree, which matters because the npm and pip launchers of `lit` may start a second process. On Windows the child is also created without a console window, so a GUI app does not flash one for each conversion.
 
-The runner redirects stdin to null, reads stdout and stderr on two threads, keeps the last 20 stderr lines in a ring buffer and polls `try_wait` every 50 ms. When the `CancelToken` is set it kills the group and waits. `LitConverter::convert` then maps the outcome <!-- verify -->:
+The runner redirects stdin to null, reads stdout and stderr on two threads, keeps the last 20 stderr lines in a ring buffer and polls `try_wait` every 50 ms. When the `CancelToken` is set it kills the group and waits. Once the process has ended, the runner waits at most 2 seconds for the pipes to close, so a descendant that keeps a pipe open cannot hang it. `LitConverter::convert` then maps the outcome:
 
 | Outcome | Result |
 |---|---|
@@ -124,14 +118,14 @@ Closing the window and cancelling are guaranteed to clean up; if the app itself 
 
 ## How does the queue work?
 
-`Queue` in `src/queue.rs` keeps one `Mutex` with a `Condvar` around this state <!-- verify -->:
+`Queue` in `src/queue.rs` keeps one `Mutex` with a `Condvar` around this state:
 
 - `waiting`: a `VecDeque` of jobs in submission order.
 - `running`: a map from job id to its `CancelToken`.
 - `reserved`: the set of output paths claimed by running jobs.
-- `parallelism` and a `closed` flag.
+- `parallelism`, a `closed` flag and a count of live job threads, which `shutdown` waits on.
 
-A private `pump()` runs after each submit, each job end and each `set_parallelism`. While fewer jobs run than `parallelism`, it pops the front of `waiting`. For each job it checks that the destination is still a directory; if not, it sends `Failed { DestinationMissing }` and moves on. Otherwise it picks the output path with `next_free_path`, treating a path as taken when it exists on disk or sits in `reserved`, reserves it, sends `Started` and spawns one thread that calls the converter. When the thread returns, it releases the reservation, removes the job from `running`, sends `Succeeded`, `Failed` or `Cancelled`, calls the `notify` closure and pumps again <!-- verify -->.
+A private function, `pump()`, runs after each submit, each job end and each `set_parallelism`. While fewer jobs run than `parallelism`, it pops the front of `waiting`. For each job it checks that the destination is still a directory; if not, it sends `Failed` with `JobError::DestinationMissing` and moves on. Otherwise it picks the output path with `next_free_path`, treating a path as taken when it exists on disk or sits in `reserved`, reserves it, sends `Started` and spawns one thread that calls the converter. A converter that panics is reported as a failed job and does not block the slot. When the thread returns, it releases the reservation, removes the job from `running`, sends `Succeeded`, `Failed` or `Cancelled` and pumps again; then the `notify` closure is called once for each event emitted.
 
 Consequences:
 
@@ -145,26 +139,26 @@ Every event is followed by `notify()`. The UI passes a closure that calls `ctx.r
 
 ## How does the interface language work?
 
-All user-facing strings live in `src/i18n.rs` <!-- verify -->. `Lang` has the variants `En` and `Fr`. `Msg` is an enum of message keys. `t(lang, msg)` resolves a string with a single exhaustive `match` that returns the English and French text together:
+All user-facing strings live in `src/i18n.rs`. `Lang` has the variants `En` and `Fr`. `Msg` is an enum of message keys. `t(lang, msg)` resolves a string with a single exhaustive `match` that returns the English and French text together:
 
 ```rust
 let (en, fr) = match msg { /* every Msg variant */ };
 match lang { Lang::En => en, Lang::Fr => fr }
 ```
 
-A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files` and `ignored_summary`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English <!-- verify -->. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading.
+A new `Msg` variant without both translations does not compile. Messages with values use small helpers such as `up_to_files`, `ignored_summary`, `tour_counter` and `lit_found`. The initial language comes from the system locale through the `sys-locale` crate: a locale equal to `fr`, or starting with `fr-` or `fr_`, selects French, in any letter case; everything else selects English. The settings window switches the language at runtime. Errors that come from `lit` are shown as they are, in English, under a translated heading.
 
 ## How are settings stored?
 
-`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows) <!-- verify -->. Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file <!-- verify -->.
+`Settings` is serialised to TOML at `<config dir>/ocria-nano-desktop/settings.toml`, where `<config dir>` comes from `directories::BaseDirs::config_dir()` (`~/.config` on Linux, `%APPDATA%` on Windows). Loading never fails: it parses the file into a `toml::Table`, reads each field on its own with a fallback to the default, then calls `sanitized()` to clamp ranges. A bad `language` therefore does not reset `parallelism`. The password field is marked `#[serde(skip)]`, so it never reaches the file, and a password found in a hand-edited file is ignored.
 
 ## How does the demo tour work?
 
-`src/tour.rs` is pure. `Tour` steps through four `TourStep` values (drop zone, format, destination, menu) with `Next`, `Back` and `Skip`. `simulated_states(elapsed)` returns the state of the three sample rows within a 5000 ms cycle. The overlay in `src/ui/tour_overlay.rs` only draws; it needs no process, file or network <!-- verify -->.
+`src/tour.rs` is pure. `Tour` steps through four `TourStep` values (drop zone, format, destination, menu) with `Next`, `Back` and `Skip`. `simulated_states(elapsed)` returns the state of the three sample rows within a 5000 ms cycle. The overlay in `src/ui/tour_overlay.rs` only draws; it needs no process, file or network.
 
 ## How do I build the app?
 
-You need a Rust stable toolchain with edition 2024 support; `Cargo.toml` sets the minimum version in `rust-version` <!-- verify -->.
+You need a Rust stable toolchain with edition 2024 support; `Cargo.toml` sets the minimum version in `rust-version`.
 
 **Ubuntu 22.04 and later.** Install the system libraries used by egui and the file dialogs:
 
@@ -172,8 +166,6 @@ You need a Rust stable toolchain with edition 2024 support; `Cargo.toml` sets th
 sudo apt-get update
 sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
-
-<!-- verify -->
 
 **Windows 10 and 11.** Install Rust with rustup and accept the Microsoft C++ build tools it asks for.
 
@@ -183,28 +175,26 @@ Then, on both systems:
 cargo build --release
 ```
 
-The binary is `target/release/ocria-nano-desktop`, or `ocria-nano-desktop.exe` on Windows. On Windows, release builds use the GUI subsystem, so no console window opens <!-- verify -->. Use `cargo install --path .` to install it into Cargo's `bin` folder. Set `RUST_LOG=debug` to see log output, since the app starts `env_logger` <!-- verify -->.
+The binary is `target/release/ocria-nano-desktop`, or `ocria-nano-desktop.exe` on Windows. On Windows, release builds use the GUI subsystem, so no console window opens. Use `cargo install --path .` to install it into Cargo's `bin` folder. Set `RUST_LOG=debug` to see log output, since the app starts `env_logger`; on Windows, run a debug build (`cargo run`) for this, because a release build has no console.
 
 To run the full app you also need `lit` and the model; see the [user guide](user-guide.en.md).
 
 ## How do I run the tests?
 
-The repository defines a Cargo alias in `.cargo/config.toml`: `cargo t` runs `cargo test --all-features` <!-- verify -->. The alias enables the `fake-lit` feature, which builds a test executable that stands in for `lit`.
+The repository defines a Cargo alias in `.cargo/config.toml`: `cargo t` runs `cargo test --all-features`. The alias enables the `fake-lit` feature, which builds a test executable that stands in for `lit`.
 
 | Layer | What it covers |
 |---|---|
 | Unit tests | Format, settings, intake, output paths, `build_args`, `AppState` reducers, i18n, tour |
 | Queue tests | A fake `Converter` proves FIFO start order, the parallelism cap, failure isolation, name reservation, cancellation and live parallelism changes |
 | `LitConverter` tests | The `fake-lit` binary writes the output, fails on request or sleeps; the tests check unicode paths, the last 20 stderr lines, missing output, spawn errors and cancellation in under 2 seconds |
-| Setup tests | Detection of `lit`, LLVM look-alike, model states and the pull |
-| UI tests | `egui_kittest` renders `show` from a `UiModel` and checks widgets, banner, menu, settings, help and tour |
+| Setup tests | Detection of `lit`, an imitation of LLVM's `lit`, model states and the pull |
+| UI tests | `egui_kittest` renders `show` from a `UiModel` and checks widgets, banner, menu, settings, help and tour; `ui_app.rs` also drives `OcriaApp` end to end with `fake-lit` |
 | Real `lit` | One test marked `#[ignore]` converts a sample PDF with a real `lit` and model when installed; it skips itself otherwise |
 
-<!-- verify -->
+`fake-lit` is built from `src/bin/fake_lit.rs` and is never shipped. `tests/support/mod.rs` copies it into a temporary folder as `lit`, next to a `fake_lit.conf` file that selects its behaviour. To run the real conversion test on a machine that has `lit` and the model: `cargo t -- --ignored`.
 
-`fake-lit` is built from `src/bin/fake_lit.rs` and is never shipped. `tests/support/mod.rs` copies it into a temporary folder with a `fake_lit.conf` file that selects its behaviour <!-- verify -->. To run the real conversion test on a machine that has `lit` and the model: `cargo test -- --ignored` <!-- verify -->.
-
-Queue tests depend on timing. After changing `src/queue.rs`, run them several times in a row:
+Queue tests depend on timing. After changing `src/queue.rs`, run them several times in a row (Unix shell):
 
 ```
 for i in 1 2 3 4 5; do cargo t queue || break; done
@@ -212,7 +202,7 @@ for i in 1 2 3 4 5; do cargo t queue || break; done
 
 ## What does the CI do?
 
-`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest` and `windows-latest` <!-- verify -->. Each job installs the Rust stable toolchain with rustfmt and clippy, restores the Cargo cache, installs the Ubuntu libraries listed above on Linux, then runs:
+`.github/workflows/ci.yml` runs on every push and pull request, on `ubuntu-latest` and `windows-latest`. Each job installs the Rust stable toolchain with rustfmt and clippy, restores the Cargo cache, installs the Ubuntu libraries listed above on Linux, then runs:
 
 1. `cargo fmt --check`
 2. `cargo clippy --all-targets --all-features -- -D warnings`
@@ -223,13 +213,13 @@ The release binary is uploaded as the artifact `ocria-nano-desktop-<os>`.
 
 ## How do I make a release?
 
-There is no release automation yet <!-- verify -->. Binaries are the artifacts of a CI run on the commit you want to ship. The project provides no installer (MSI or `.deb`) for now.
+There is no release automation yet. Binaries are the artifacts of a CI run on the commit you want to ship. The project provides no installer (MSI or `.deb`) for now.
 
 ## How do I contribute?
 
 - Write tests first: see the failing test fail for the right reason, then make it pass with the smallest change.
 - Before each commit run `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features`. All three must pass without warnings.
-- Do not use `unwrap()` or `expect()` outside tests and the bootstrap in `main.rs`, and do not write `unsafe` code; the library declares `#![forbid(unsafe_code)]` <!-- verify -->.
+- Do not use `unwrap()` or `expect()` outside tests and the bootstrap in `main.rs`, and do not write `unsafe` code; the library declares `#![forbid(unsafe_code)]`.
 - Write code, comments and commit messages in English. Every user-facing string goes through `i18n` with both an English and a French text.
 - Do not skip or weaken a test to make a build pass.
 - Update the English and the French documentation together when behaviour changes.
@@ -242,7 +232,7 @@ Calling the CLI keeps the build light, lets the app follow LiteParse updates, an
 
 ### How can the tests run without LiteParse or the model?
 
-The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull` and `parse` like `lit` does, driven by a `fake_lit.conf` file. The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Only the optional real-`lit` test needs the real tool.
+The `fake-lit` feature builds a small executable that answers `--help`, `--version`, `models list`, `models pull ocria-nano` and `parse` like `lit` does. A `fake_lit.conf` file next to it picks the help text (LiteParse or LLVM), the model state and the behaviour of the pull; `parse` reacts to the content of its input file (`FAIL`, `SLEEP`, `NOOUT`, anything else succeeds). The tests copy it to a temporary directory and point `LitConverter` or the setup functions at it. Only the optional real-`lit` test needs the real tool.
 
 ### How do I add or change a user-facing string?
 
@@ -250,4 +240,4 @@ Add a variant to `Msg` in `src/i18n.rs` and fill both tuple elements in `t`. The
 
 ### Why are the child processes started as groups?
 
-A launcher script of `lit` can start another process. Killing only the launcher would leave the real parser running after the app closed. A process group on Linux and a Job Object on Windows make the kill reach the whole tree <!-- verify -->.
+A launcher script of `lit` can start another process. Killing only the launcher would leave the real parser running after the app closed. A process group on Linux and a Job Object on Windows make the kill reach the whole tree.

@@ -6,17 +6,17 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 
 <!-- TODO: add a screenshot of the main window as docs/images/main-window.png, alt text: "OCRia-nano Desktop main window with a drop zone, a format list, a destination button and a list of converted files" -->
 
-You drop one or more PDFs on the window, choose a format and a destination folder, and the files are converted on your computer. The app is a front end for `lit`, the command-line tool of [LiteParse](https://github.com/run-llama/liteparse), LlamaIndex's open-source local document parser <!-- verify -->. OCRia-nano is the small OCR and layout model (8 to 32 million parameters) that `lit` runs on the CPU. LlamaIndex publishes both; this app is a separate project that only calls them.
+You drop one or more PDFs on the window, choose a format and a destination folder, and the files are converted on your computer. The app is a front end for `lit`, the command-line tool of [LiteParse](https://github.com/run-llama/liteparse), LlamaIndex's open-source local document parser. OCRia-nano is the small OCR and layout model (8 to 32 million parameters) that `lit` runs on the CPU. LlamaIndex publishes both; this app is a separate project that only calls them.
 
 ## What can OCRia-nano Desktop do?
 
 - Add PDFs by drag and drop, or click the drop zone to open a multi-select file picker.
 - Write Markdown (default), plain text or JSON. The format applies to files added afterwards.
 - Start converting as soon as files are added. There is no start button.
-- Convert in first-in, first-out order, two files at a time by default <!-- verify -->.
-- Accept up to 10 PDFs at once by default; waiting and running files count, finished ones do not <!-- verify -->.
-- Never overwrite a file: `report.md` becomes `report (1).md`, then `report (2).md` <!-- verify -->.
-- Show each file as Waiting, Converting, Done or Failed. A failed row expands to the last 20 lines that `lit` wrote to stderr <!-- verify -->.
+- Convert in first-in, first-out order, two files at a time by default.
+- Accept up to 10 PDFs at once by default; waiting and running files count, finished ones do not.
+- Never overwrite a file: `report.md` becomes `report (1).md`, then `report (2).md`.
+- Show each file as Waiting, Converting, Done or Failed. A failed row expands to the last 20 lines that `lit` wrote to stderr.
 - Run offline once the model is installed. The app makes no network calls of its own.
 - Show the interface in English or French, following the system language.
 - Include a help window and a four-step guided tour that works without `lit` or the model.
@@ -28,45 +28,46 @@ You drop one or more PDFs on the window, choose a format and a destination folde
 |---|---|
 | Platforms | Windows 10 and 11 (x86_64), Ubuntu 22.04 and later (x86_64) |
 | Input | PDF files (`.pdf`, any letter case) |
-| Output formats | Markdown (`.md`, default), Text (`.txt`), JSON (`.json`) <!-- verify --> |
-| Conversion engine | `lit parse` from LiteParse, always with `--ocr-backend ocria-nano` <!-- verify --> |
-| Parallel conversions | 2 by default, from 1 to 16 <!-- verify --> |
-| PDFs at once | 10 by default, from 1 to 500 <!-- verify --> |
-| OCR language | `eng` by default <!-- verify --> |
+| Output formats | Markdown (`.md`, default), Text (`.txt`), JSON (`.json`) |
+| Conversion engine | `lit parse` from LiteParse, always with `--ocr-backend ocria-nano` |
+| Parallel conversions | 2 by default, from 1 to 16 |
+| PDFs at once | 10 by default, from 1 to 500 |
+| OCR language | `eng` by default |
 | Interface languages | English, French |
 | GUI toolkit | [egui](https://github.com/emilk/egui) through eframe, written in Rust |
 | Network use | None during conversion. Only the model download you trigger. |
-| Licence of the app | MIT OR Apache-2.0 <!-- verify --> |
+| Licence of the app | MIT OR Apache-2.0 |
+| Settings file | `~/.config/ocria-nano-desktop/settings.toml` on Ubuntu, `%APPDATA%\ocria-nano-desktop\settings.toml` on Windows |
 | Licence of LiteParse | Apache-2.0 |
-| Licence of OCRia-nano weights | Separate, Open RAIL-M-based. The app does not ship the weights. <!-- verify --> |
+| Licence of OCRia-nano weights | Separate, Open RAIL-M-based. The app does not ship the weights. |
 
 ## How do I install OCRia-nano Desktop?
 
 The app needs three things on your computer: `lit` from LiteParse, the OCRia-nano model, and the app itself.
 
 1. Install Rust with [rustup](https://rustup.rs) if you do not have it. On Windows, rustup also asks you to install the Microsoft C++ build tools.
-2. Install LiteParse: `cargo install liteparse`. The [liteparse crate on crates.io](https://crates.io/crates/liteparse) is the source. Check it with `lit --help`: the first line must start with "OSS document parsing tool" <!-- verify -->.
-3. Install the model, about 60 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal <!-- verify -->.
-4. Get the app. Either download the `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` artifact from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), or build it: `cargo install --path .` from a clone of this repository <!-- verify -->.
+2. Install LiteParse: `cargo install liteparse`. The [liteparse crate on crates.io](https://crates.io/crates/liteparse) is the source. Check it with `lit --help`: the first line must start with "OSS document parsing tool".
+3. Install the model, about 60 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal.
+4. Get the app. Either download the `ocria-nano-desktop-ubuntu-latest` or `ocria-nano-desktop-windows-latest` artifact from a successful run of the [CI workflow](https://github.com/jeremygachet/rust-ocria-windows-linux/actions), or build it: `cargo install --path .` from a clone of this repository.
 
-You can start the app before step 3. It shows a banner with the missing piece and a button to install the model. The [user guide](docs/user-guide.en.md) walks through each step with the exact messages. To build on Ubuntu you need a few system libraries, listed in the [technical guide](docs/technical.en.md).
+You can start the app before step 3. It shows a banner that names the missing piece, with an **Install the OCRia-nano model** button when the model is what is missing, and it accepts no files until the check passes. The [user guide](docs/user-guide.en.md) walks through each step with the exact messages. To build on Ubuntu you need a few system libraries, listed in the [technical guide](docs/technical.en.md).
 
 ## How do I convert my first PDF?
 
 1. Start `ocria-nano-desktop`. The first launch plays a four-step tour; press **Skip** to close it.
-2. Pick the format in the list and the destination folder with the **Destination** button. The default destination is your Documents folder <!-- verify -->.
+2. Pick the format in the list, then the destination folder with the folder button next to **Destination**. The default destination is your Documents folder.
 3. Drop PDFs on the window, or click the drop zone.
-4. Wait for **Done** on each row, then use **Open folder** to see the results.
+4. Wait for **Done** on each row, then click the 📂 button of the row (**Open folder**) to see the results.
 
 ## Frequently asked questions
 
 ### Does OCRia-nano Desktop send my PDFs to the cloud?
 
-No. Conversions run on your computer through `lit`, always with `--ocr-backend ocria-nano`, which works offline once the model is installed <!-- verify -->. The app makes no network calls. The only download is the model, fetched by `lit models pull ocria-nano` when you click the install button or run the command yourself.
+No. Conversions run on your computer through `lit`, always with `--ocr-backend ocria-nano`, which works offline once the model is installed. The app makes no network calls. The only download is the model, fetched by `lit models pull ocria-nano` when you click the install button or run the command yourself.
 
 ### Can I convert several PDFs at once?
 
-Yes. You can add up to 10 PDFs at once; the limit is adjustable from 1 to 500 in the settings <!-- verify -->. Two conversions run in parallel by default (adjustable from 1 to 16), and the other files wait their turn in the order you added them.
+Yes. You can add up to 10 PDFs at once; the limit is adjustable from 1 to 500 in the settings. Two conversions run in parallel by default (adjustable from 1 to 16), and the other files wait their turn in the order you added them.
 
 ### Which output format should I choose?
 
@@ -74,19 +75,19 @@ Choose Markdown (the default) for text with headings and tables. Choose Text for
 
 ### Why does the app say `lit` is not LiteParse?
 
-Another program called `lit` is first on your `PATH`; on Ubuntu it is often LLVM's test runner. The app recognises LiteParse by the text "OSS document parsing tool" in the output of `lit --help` <!-- verify -->. Install LiteParse with `cargo install liteparse`, then set its location in **Settings**, **LiteParse executable**, if the wrong `lit` still comes first.
+Another program called `lit` is first on your `PATH`; on Ubuntu it is often LLVM's test runner. The app recognises LiteParse by the text "OSS document parsing tool" in the output of `lit --help`. Install LiteParse with `cargo install liteparse`, then set its location in **Settings**, **LiteParse executable**, if the wrong `lit` still comes first.
 
 ### Is OCRia-nano free for commercial use?
 
-It depends on your company. The app is under MIT OR Apache-2.0 and LiteParse is under Apache-2.0, but the OCRia-nano model weights carry their own licence, based on Open RAIL-M, with a commercial-use threshold reported at around 2 million US dollars <!-- verify -->. Read the licence on the OCRia-nano model card on Hugging Face before using it in a business. The app does not ship the weights; `lit` downloads them.
+It depends on your company. The app is under MIT OR Apache-2.0 and LiteParse is under Apache-2.0, but the OCRia-nano model weights carry their own licence, based on Open RAIL-M, with a commercial-use threshold reported at around 2 million US dollars. Read the licence on the OCRia-nano model card on Hugging Face before using it in a business. The app does not ship the weights; `lit` downloads them.
 
 ### How do I convert a password-protected PDF?
 
-Open the menu (☰), choose **Settings**, enter the password in **PDF password**, then add the file. The password stays in memory and is never written to disk. It is passed to `lit` on its command line, so other users of the same computer can see it in the process list while the conversion runs <!-- verify -->.
+Open the menu (☰), choose **Settings**, enter the password in **PDF password**, then add the file. The password stays in memory and is never written to disk. It is passed to `lit` on its command line, so other users of the same computer can see it in the process list while the conversion runs.
 
 ### Does OCRia-nano Desktop overwrite existing files?
 
-No. If `report.md` already exists in the destination folder, the new file is named `report (1).md`, then `report (2).md`, and so on <!-- verify -->.
+No. If `report.md` already exists in the destination folder, the new file is named `report (1).md`, then `report (2).md`, and so on.
 
 ### Does OCRia-nano Desktop run on macOS?
 
@@ -94,7 +95,7 @@ It is not tested there. Windows 10 and 11 and Ubuntu 22.04 and later are the sup
 
 ### What happens if I close the window during a conversion?
 
-The app stops every running `lit` process together with the processes it started, deletes the partial output files and drops the waiting files. There is no confirmation prompt <!-- verify -->.
+The app stops every running `lit` process together with the processes it started, deletes the partial output files and drops the waiting files. There is no confirmation prompt.
 
 ## Documentation
 
@@ -102,8 +103,8 @@ The app stops every running `lit` process together with the processes it started
 - [Guide d'utilisation, français](docs/user-guide.fr.md): the same guide in French.
 - [Technical guide, English](docs/technical.en.md): architecture, `lit` integration, queue, build, tests, CI, contributing.
 - [Guide technique, français](docs/technical.fr.md): the same guide in French.
-- [README en français](README.fr.md)
+- [README en français](README.fr.md): the same page in French.
 
-## Licence
+## Under which licence is OCRia-nano Desktop released?
 
-The app is licensed under MIT OR Apache-2.0, at your option <!-- verify -->. LiteParse and the OCRia-nano weights have their own licences; see the FAQ above.
+OCRia-nano Desktop is licensed under MIT OR Apache-2.0, at your option. LiteParse and the OCRia-nano weights have their own licences; see the FAQ above.
