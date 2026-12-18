@@ -50,15 +50,24 @@ pub fn install_command_line() -> String {
 
 /// The command that installs LiteParse with the `cargo` at `cargo`.
 ///
-/// It runs from the temp folder: `cargo` and the `rustup` proxy read `.cargo/config.toml` and
-/// `rust-toolchain.toml` from the working directory upwards, so an app started from inside
-/// another Rust project would otherwise install with that project's toolchain or configuration.
+/// It runs from the `home` folder of the user: `cargo` and the `rustup` proxy read
+/// `.cargo/config.toml` and `rust-toolchain.toml` from the working directory upwards, so an app
+/// started from inside another Rust project would otherwise install with that project's toolchain
+/// or configuration. The folder must also be one that no other user can write into, whose parents
+/// are root's: a file planted in a shared folder such as `/tmp` would be read the same way (a
+/// `build.rustc-wrapper` or a replaced registry runs or installs what its author chose), while the
+/// `~/.cargo/config.toml` of the user applies anyway. The temp folder is only the last resort,
+/// when no home folder is known or it is not a folder.
+///
 /// Colour is off, because the progress line and the error tail are shown as plain text.
-pub fn install_command(cargo: &Path) -> Command {
+pub fn install_command(cargo: &Path, home: Option<&Path>) -> Command {
+    let working_dir = home
+        .filter(|dir| dir.is_dir())
+        .map_or_else(std::env::temp_dir, Path::to_path_buf);
     let mut command = Command::new(cargo);
     command
         .args(install_args())
-        .current_dir(std::env::temp_dir())
+        .current_dir(working_dir)
         .env("CARGO_TERM_COLOR", "never");
     command
 }
@@ -78,10 +87,13 @@ pub fn install_liteparse(
     on_line: impl FnMut(&str),
 ) -> Result<(), InstallError> {
     let cargo = places.find_cargo().ok_or(InstallError::CargoMissing)?;
-    let outcome = run_cancellable(install_command(&cargo), cancel, on_line).map_err(|e| {
-        InstallError::Failed {
-            message: format!("could not start cargo: {}: {e}", cargo.display()),
-        }
+    let outcome = run_cancellable(
+        install_command(&cargo, places.home.as_deref()),
+        cancel,
+        on_line,
+    )
+    .map_err(|e| InstallError::Failed {
+        message: format!("could not start cargo: {}: {e}", cargo.display()),
     })?;
     if outcome.cancelled {
         return Err(InstallError::Cancelled);
@@ -102,7 +114,7 @@ mod tests {
 
     #[test]
     fn the_install_command_is_fixed() {
-        let command = install_command(Path::new("/home/me/.cargo/bin/cargo"));
+        let command = install_command(Path::new("/home/me/.cargo/bin/cargo"), None);
 
         assert_eq!(
             command.get_program(),
@@ -124,20 +136,36 @@ mod tests {
     }
 
     #[test]
-    fn cargo_runs_from_the_temp_folder_so_that_no_project_file_applies() {
+    fn cargo_runs_from_the_home_folder_that_no_other_user_can_write_into() {
         // `cargo` and the `rustup` proxy read `.cargo/config.toml` and `rust-toolchain.toml` from
-        // the working directory upwards: the folder the app was started from must not matter.
-        let command = install_command(Path::new("cargo"));
+        // the working directory upwards: the folder the app was started from must not matter, and
+        // neither may a file that another user planted in a shared folder such as `/tmp`.
+        let home = tempfile::tempdir().expect("tempdir");
 
-        assert_eq!(
-            command.get_current_dir(),
-            Some(std::env::temp_dir().as_path())
-        );
+        let command = install_command(Path::new("cargo"), Some(home.path()));
+
+        assert_eq!(command.get_current_dir(), Some(home.path()));
+    }
+
+    #[test]
+    fn without_a_usable_home_folder_cargo_runs_from_the_temp_folder() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let missing = root.path().join("nope");
+
+        for home in [None, Some(missing.as_path())] {
+            let command = install_command(Path::new("cargo"), home);
+
+            assert_eq!(
+                command.get_current_dir(),
+                Some(std::env::temp_dir().as_path()),
+                "{home:?}"
+            );
+        }
     }
 
     #[test]
     fn cargo_prints_no_colour_codes_into_the_progress_line_and_the_error_tail() {
-        let command = install_command(Path::new("cargo"));
+        let command = install_command(Path::new("cargo"), None);
 
         let colour = command
             .get_envs()

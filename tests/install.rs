@@ -48,6 +48,23 @@ fn cargo_receives_exactly_the_documented_arguments() {
 }
 
 #[test]
+fn cargo_runs_from_the_home_folder_of_the_user() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let (cargo, mut places) = cargo_in(root.path(), "");
+    let home = root.path().join("home");
+    fs::create_dir_all(&home).expect("create the home folder");
+    places.home = Some(home.clone());
+
+    install_liteparse(&places, &CancelToken::new(), |_| {}).expect("the install succeeds");
+
+    let ran_in = fs::read_to_string(bin_file(&cargo, "cargo_install.cwd")).expect("cwd");
+    assert_eq!(
+        fs::canonicalize(ran_in).expect("the working directory exists"),
+        fs::canonicalize(home).expect("the home folder exists")
+    );
+}
+
+#[test]
 fn the_progress_streams_and_lit_ends_up_where_the_app_looks() {
     let root = tempfile::tempdir().expect("tempdir");
     let (_cargo, places) = cargo_in(root.path(), "models=missing\n");

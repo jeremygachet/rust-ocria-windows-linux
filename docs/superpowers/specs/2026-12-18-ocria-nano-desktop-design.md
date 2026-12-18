@@ -281,9 +281,11 @@ version of `docs/user-guide.<lang>.md`; it is bundled in the binary.
   dialog from the same function that builds the arguments. No shell is
   involved and no text typed by the user reaches it. The version is pinned to
   the one the flags of §3 were checked against; raising it needs a new check.
-  It runs from the temp folder (`cargo` and `rustup` read
+  It runs from the home folder of the user (`cargo` and `rustup` read
   `.cargo/config.toml` and `rust-toolchain.toml` upwards from the working
-  directory) with `CARGO_TERM_COLOR=never`.
+  directory, so it must be neither the folder the app was started from nor a
+  folder that other users can write into, such as `/tmp`; the temp folder is
+  the fallback when no home folder is known) with `CARGO_TERM_COLOR=never`.
   `cargo` is looked for on the `PATH`, then in `CARGO_HOME/bin`, then in
   `~/.cargo/bin`.
 - **Run and end.** The command runs as a child process through the same

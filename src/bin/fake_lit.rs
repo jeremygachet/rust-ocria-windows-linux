@@ -10,10 +10,11 @@
 //! the real CLI does.
 //!
 //! The same executable, copied as `cargo`, stands in for `cargo install liteparse …`: it writes the
-//! arguments it received to `cargo_install.args` (one per line) next to itself and prints cargo-like
-//! progress on stderr. `install=fail` makes it fail after 25 lines, `install=sleep` makes it start a
-//! grandchild and wait as long as a `SLEEP` input does; otherwise it installs LiteParse by copying
-//! itself as `lit` next to itself, like `cargo install` does into `<CARGO_HOME>/bin`.
+//! arguments it received to `cargo_install.args` (one per line) and its working directory to
+//! `cargo_install.cwd`, next to itself, and prints cargo-like progress on stderr. `install=fail`
+//! makes it fail after 25 lines, `install=sleep` makes it start a grandchild and wait as long as a
+//! `SLEEP` input does; otherwise it installs LiteParse by copying itself as `lit` next to itself,
+//! like `cargo install` does into `<CARGO_HOME>/bin`.
 
 use std::env;
 use std::ffi::OsString;
@@ -208,6 +209,10 @@ fn cargo_install(args: &[OsString]) -> io::Result<u8> {
         .map(|a| format!("{}\n", a.to_string_lossy()))
         .collect();
     fs::write(exe.with_file_name("cargo_install.args"), record)?;
+    fs::write(
+        exe.with_file_name("cargo_install.cwd"),
+        env::current_dir()?.to_string_lossy().as_bytes(),
+    )?;
     let mut stderr = io::stderr();
     writeln!(stderr, "  Installing liteparse v2.26.0")?;
     writeln!(stderr, "   Compiling liteparse v2.26.0")?;
