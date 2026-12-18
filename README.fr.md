@@ -106,7 +106,7 @@ Markdown, le format par défaut, convient au texte avec titres et tableaux. Le t
 
 ### Pourquoi l'application indique-t-elle que `lit` n'est pas LiteParse ?
 
-L'application a essayé tous les `lit` qu'elle connaît, et aucun n'a affiché le texte « OSS document parsing tool » dans la sortie de `lit --help`. Elle essaie, dans cet ordre, le fichier indiqué dans **Réglages**, le `lit` de votre `PATH`, puis le `lit` des dossiers `bin` de cargo. Le premier qui est LiteParse l'emporte : l'outil de test de LLVM, souvent en tête du `PATH` sous Ubuntu, ne masque donc plus un LiteParse installé par `cargo install`. Si vous voyez ce message, installez LiteParse (bouton **Installer LiteParse** ou `cargo install liteparse`) ou indiquez son emplacement dans **Réglages**, **Exécutable LiteParse**.
+L'application a essayé tous les `lit` qu'elle connaît, et aucun n'a affiché le texte « OSS document parsing tool » dans la sortie de `lit --help`. Elle essaie, dans cet ordre, le fichier indiqué dans **Réglages**, chaque `lit` de votre `PATH`, puis le `lit` des dossiers `bin` de cargo. Le premier qui est LiteParse l'emporte : l'outil de test de LLVM, souvent en tête du `PATH` sous Ubuntu, ne masque donc plus un LiteParse installé par `cargo install`. Si vous voyez ce message, installez LiteParse (bouton **Installer LiteParse** ou `cargo install liteparse`) ou indiquez son emplacement dans **Réglages**, **Exécutable LiteParse**.
 
 ### OCRia-nano est-il gratuit pour un usage commercial ?
 

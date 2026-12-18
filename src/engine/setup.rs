@@ -58,8 +58,9 @@ pub struct PullError {
     pub message: String,
 }
 
-/// The programs that may be LiteParse, best first: the `configured` file, the `lit` on the
-/// `PATH`, then the `lit` in the folders where `cargo install` puts executables.
+/// The programs that may be LiteParse, best first: the `configured` file, every `lit` on the
+/// `PATH` (in its order: the first one may be LLVM's), then the `lit` in the folders where
+/// `cargo install` puts executables.
 ///
 /// Each program is listed once. A program that is not there is not a candidate.
 pub fn lit_candidates(configured: Option<&Path>, places: &SearchPlaces) -> Vec<PathBuf> {
@@ -67,7 +68,7 @@ pub fn lit_candidates(configured: Option<&Path>, places: &SearchPlaces) -> Vec<P
         .filter(|path| path.is_file())
         .map(Path::to_path_buf)
         .into_iter()
-        .chain(places.find_on_path("lit"))
+        .chain(places.find_all_on_path("lit"))
         .chain(places.in_cargo_bins("lit"));
     let mut candidates = Vec::new();
     for program in found {

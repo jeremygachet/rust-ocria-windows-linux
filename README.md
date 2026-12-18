@@ -106,7 +106,7 @@ Choose Markdown (the default) for text with headings and tables. Choose Text for
 
 ### Why does the app say `lit` is not LiteParse?
 
-The app tried every `lit` it knows and none printed the text "OSS document parsing tool" in the output of `lit --help`. It tries, in this order, the file set in **Settings**, the `lit` on your `PATH`, then the `lit` in cargo's `bin` folders. The first one that is LiteParse wins, so LLVM's test runner, which is often first on the `PATH` on Ubuntu, no longer hides a LiteParse installed by `cargo install`. If you see the message, install LiteParse (the **Install LiteParse** button or `cargo install liteparse`) or set its location in **Settings**, **LiteParse executable**.
+The app tried every `lit` it knows and none printed the text "OSS document parsing tool" in the output of `lit --help`. It tries, in this order, the file set in **Settings**, every `lit` on your `PATH`, then the `lit` in cargo's `bin` folders. The first one that is LiteParse wins, so LLVM's test runner, which is often first on the `PATH` on Ubuntu, no longer hides a LiteParse installed by `cargo install`. If you see the message, install LiteParse (the **Install LiteParse** button or `cargo install liteparse`) or set its location in **Settings**, **LiteParse executable**.
 
 ### Is OCRia-nano free for commercial use?
 

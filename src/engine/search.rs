@@ -57,11 +57,19 @@ impl SearchPlaces {
             .collect()
     }
 
-    /// The program `name` on the `PATH`.
-    pub fn find_on_path(&self, name: &str) -> Option<PathBuf> {
+    /// Every program `name` on the `PATH`, in the order of the `PATH`.
+    ///
+    /// Several can exist: on Ubuntu, LLVM's `/usr/bin/lit` may come before the LiteParse `lit`
+    /// that an `npm` or `pip` launcher put later on the `PATH`.
+    pub fn find_all_on_path(&self, name: &str) -> Vec<PathBuf> {
         which::which_in_global(name, self.path.as_deref())
-            .ok()?
-            .next()
+            .map(Iterator::collect)
+            .unwrap_or_default()
+    }
+
+    /// The first program `name` on the `PATH`.
+    pub fn find_on_path(&self, name: &str) -> Option<PathBuf> {
+        self.find_all_on_path(name).into_iter().next()
     }
 
     /// The `cargo` to run: the one on the `PATH`, else the one in a cargo `bin` folder.
@@ -252,5 +260,34 @@ mod tests {
         );
         assert_eq!(places.find_on_path("other"), None);
         assert_eq!(SearchPlaces::default().find_on_path("lit"), None);
+    }
+
+    #[test]
+    fn every_program_of_that_name_on_the_path_is_listed_in_path_order() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let first_dir = folder(root.path(), &["first"]);
+        let second_dir = folder(root.path(), &["second"]);
+        let elsewhere = folder(root.path(), &["elsewhere"]);
+        let first = program(&first_dir, "lit");
+        let second = program(&second_dir, "lit");
+        program(&elsewhere, "lit");
+        let places = SearchPlaces {
+            path: path_of(&[&first_dir, &second_dir]),
+            cargo_home: None,
+            home: None,
+        };
+
+        let found: Vec<_> = places
+            .find_all_on_path("lit")
+            .into_iter()
+            .map(|path| same_file(Some(path)))
+            .collect();
+
+        assert_eq!(found, [same_file(Some(first)), same_file(Some(second))]);
+        assert_eq!(places.find_all_on_path("other"), Vec::<PathBuf>::new());
+        assert_eq!(
+            SearchPlaces::default().find_all_on_path("lit"),
+            Vec::<PathBuf>::new()
+        );
     }
 }

@@ -246,6 +246,60 @@ fn the_llvm_lit_on_the_path_does_not_hide_the_liteparse_of_cargo() {
     assert_eq!(lit, found(&installed));
 }
 
+/// The files `programs` are, whatever their spelling (see [`program_of`]).
+fn canonical(programs: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    programs
+        .iter()
+        .map(|program| std::fs::canonicalize(program).expect("the program exists"))
+        .collect()
+}
+
+#[test]
+fn every_lit_of_the_path_is_a_candidate_in_path_order() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let first = fake_lit_in_folder(root.path(), "path-first", "help=llvm\n");
+    let second = fake_lit_in_folder(root.path(), "path-second", "");
+    let installed = fake_lit_in_folder(root.path(), "cargo-home/bin", "");
+    let places = SearchPlaces {
+        path: Some(
+            std::env::join_paths([
+                root.path().join("path-first"),
+                root.path().join("path-second"),
+            ])
+            .expect("join the PATH"),
+        ),
+        cargo_home: Some(root.path().join("cargo-home")),
+        home: None,
+    };
+
+    assert_eq!(
+        canonical(&lit_candidates(None, &places)),
+        canonical(&[first, second, installed])
+    );
+}
+
+#[test]
+fn the_llvm_lit_ahead_of_liteparse_on_the_path_does_not_hide_it() {
+    let root = tempfile::tempdir().expect("tempdir");
+    fake_lit_in_folder(root.path(), "llvm", "help=llvm\n");
+    let liteparse = fake_lit_in_folder(root.path(), "launcher", "");
+    let places = SearchPlaces {
+        path: Some(
+            std::env::join_paths([root.path().join("llvm"), root.path().join("launcher")])
+                .expect("join the PATH"),
+        ),
+        cargo_home: None,
+        home: None,
+    };
+
+    let (lit, _) = detect_engine_in(None, &places);
+
+    assert_eq!(
+        program_of(&lit),
+        std::fs::canonicalize(liteparse).expect("the program exists")
+    );
+}
+
 #[test]
 fn the_candidates_are_tried_in_order_configured_then_path_then_cargo() {
     let root = tempfile::tempdir().expect("tempdir");
