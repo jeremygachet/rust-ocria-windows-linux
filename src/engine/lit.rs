@@ -37,6 +37,9 @@ pub fn build_args(req: &ConversionRequest) -> Vec<OsString> {
         // asks `lit` to write, so they would be broken links.
         args.push(OsString::from("--image-mode"));
         args.push(OsString::from("off"));
+        // By default lit drops text that looks alike at the top or bottom of several pages from
+        // Markdown, without an error: real titles such as "Invoice 1" and "Invoice 2" vanish.
+        args.push(OsString::from("--keep-headers-footers"));
     }
     if let Some(pages) = non_empty(req.target_pages.as_deref()) {
         args.push(OsString::from("--target-pages"));
@@ -154,6 +157,7 @@ mod tests {
                 "100000",
                 "--image-mode",
                 "off",
+                "--keep-headers-footers",
                 "-q"
             ])
         );
@@ -210,6 +214,21 @@ mod tests {
         for format in [OutputFormat::Text, OutputFormat::Json] {
             let args = build_args(&req("in.pdf", "out", format, None, None));
             assert!(!args.contains(&image_mode), "{format:?}: {args:?}");
+        }
+    }
+
+    #[test]
+    fn only_markdown_keeps_the_headers_and_footers() {
+        // Without the flag, lit drops look-alike titles ("Invoice 1", "Invoice 2") from Markdown as
+        // running headers; text and JSON keep them anyway.
+        let keep = OsString::from("--keep-headers-footers");
+        for format in OutputFormat::ALL {
+            let args = build_args(&req("in.pdf", "out", format, None, None));
+            assert_eq!(
+                args.contains(&keep),
+                format == OutputFormat::Markdown,
+                "{format:?}: {args:?}"
+            );
         }
     }
 

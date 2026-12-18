@@ -102,6 +102,10 @@ Yes. The app tells `lit` to read up to 100,000 pages, because `lit` alone stops 
 
 No. LiteParse can mark where a figure sits with a placeholder link such as `![](img_p1_1.png)`, which points to an image file that it writes only on request. The app never asks for images, so for Markdown it passes `--image-mode off` and the file holds no image links. Text and JSON output never contain such links.
 
+### Does the Markdown output keep page headers and footers?
+
+Yes. By default, LiteParse removes text that looks alike at the top or bottom of several pages from Markdown. That can also remove real titles, such as "Invoice 2026-1" and "Invoice 2026-2", without any error. The app passes `--keep-headers-footers` for Markdown so that no title is lost. In return, a real running header or footer is kept too and appears once per page. Text and JSON output always keep this text.
+
 ### Which output format should I choose?
 
 Choose Markdown (the default) for text with headings and tables. Choose Text for the content without formatting. Choose JSON when a program will read the result: it holds the text with its positions on the page.

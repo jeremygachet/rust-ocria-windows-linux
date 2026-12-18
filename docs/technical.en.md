@@ -82,7 +82,8 @@ The app never builds a shell command. `build_args` returns a list of `OsString` 
 ```
 lit parse <input> --format <markdown|text|json> -o <output>
     --ocr-backend ocria-nano --ocr-language <lang> --max-pages 100000
-    [--image-mode off] [--target-pages <pages>] [--password=<password>] -q
+    [--image-mode off --keep-headers-footers] [--target-pages <pages>]
+    [--password=<password>] -q
 ```
 
 | Flag | Meaning |
@@ -93,6 +94,7 @@ lit parse <input> --format <markdown|text|json> -o <output>
 | `--ocr-language` | Setting `ocr_language`, `eng` by default. LiteParse 2.26.0 ignores it with the OCRia-nano backend, which picks the script of each line itself. |
 | `--max-pages 100000` | Always passed. `lit parse` stops after 1000 pages by default and says nothing about the pages it dropped, so a longer PDF would end as Done with 1000 pages. 100000 is far above any real document. |
 | `--image-mode off` | Passed only for Markdown. By default `lit` writes placeholder links such as `![](img_p1_1.png)` to image files that it creates only with `--extract-images`, so they would be broken links. Text and JSON output carry no such links, and do not get the flag. |
+| `--keep-headers-footers` | Passed only for Markdown. By default `lit` drops text that looks alike at the top or bottom of several pages as a running header or footer, with exit code 0: a two-page scan titled "Facture numéro 2026-1" / "Facture numéro 2026-2" loses both titles. With the flag, real running headers and footers are kept too. Text and JSON output never drop this text, and do not get the flag. |
 | `--target-pages` | Passed only when the setting is not empty |
 | `--password=<value>` | Passed only when a password is set, as one `--password=<value>` argument: `lit`'s parser reads a separate value that starts with `-` as an unknown option |
 | `-q` | Quiet |
