@@ -25,6 +25,15 @@ jobs:
       - name: Test the conversion script
         run: node --test plugins/ocria-nano/tests/convert.test.mjs
 
+      # As Claude Code does when it installs the plugin.
+      - name: Install the plugin's LiteParse
+        working-directory: plugins/ocria-nano
+        run: npm ci --omit=dev --ignore-scripts
+
+      - name: Read a PDF with the plugin's LiteParse
+        shell: bash
+        run: node plugins/ocria-nano/skills/convert/scripts/lit.mjs parse tests/fixtures/sample.pdf --no-ocr -q | tee /dev/stderr | grep -q Hello
+
   build:
     name: Build and test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

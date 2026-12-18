@@ -77,6 +77,33 @@ test("names what is missing", () => {
   assert.match(run(["--check"]).stdout, /^READY /);
 });
 
+test("prefers the lit installed with the plugin to one on the PATH", (t) => {
+  const root = setup(t);
+  const scripts = path.join(root, "skills/convert/scripts");
+  fs.cpSync(path.dirname(script), scripts, { recursive: true });
+  const dist = path.join(root, "node_modules/@llamaindex/liteparse/dist");
+  fs.mkdirSync(dist, { recursive: true });
+  fs.writeFileSync(path.join(dist, "../package.json"), '{"type":"module"}');
+  fs.copyFileSync(path.join(here, "fake-lit.mjs"), path.join(dist, "cli.js"));
+  const env = { ...process.env };
+  delete env.OCRIA_LIT;
+  const r = spawnSync(process.execPath, [path.join(scripts, "convert.mjs"), "--check"], { encoding: "utf8", env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.realpathSync(r.stdout.replace("READY ", "").trim()), fs.realpathSync(path.join(dist, "cli.js")));
+});
+
+test("lit.mjs passes arguments, output and exit code through", (t) => {
+  const dir = setup(t);
+  const lit = (args, env = {}) =>
+    spawnSync(process.execPath, [path.join(path.dirname(script), "lit.mjs"), ...args], {
+      encoding: "utf8",
+      env: { ...process.env, OCRIA_LIT: path.join(here, "fake-lit.mjs"), ...env },
+    });
+  assert.match(lit(["models", "list"]).stdout, /^ocria-nano@/);
+  assert.equal(lit(["parse", "bad é.pdf", "-o", path.join(dir, "x")]).status, 1);
+  assert.equal(lit(["models", "list"], { FAKE_LIT: "llvm" }).status, 3);
+});
+
 test("rejects wrong arguments", () => {
   assert.equal(run([]).status, 2);
   assert.equal(run(["--format", "docx", "a.pdf"]).status, 2);

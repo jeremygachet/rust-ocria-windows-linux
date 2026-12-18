@@ -14,14 +14,11 @@ Dans Claude Code :
 /reload-plugins
 ```
 
-Le plugin a besoin de Node.js 18 ou plus récent, de LiteParse et du modèle. S'il manque LiteParse ou le modèle, Claude vous le dit et demande votre accord avant de l'installer. Pour les installer vous-même :
+Il vous faut seulement [Node.js](https://nodejs.org) 18 ou plus récent, avec npm. Claude Code installe LiteParse avec le plugin, dans le dossier du plugin.
 
-```
-npm i -g @llamaindex/liteparse@2.26.0
-lit models pull ocria-nano
-```
+Le modèle OCRia-nano (environ 75 Mo, plus ONNX Runtime) est téléchargé une seule fois, à la première conversion : Claude vous le dit et demande d'abord votre accord. Ses poids ont leur propre licence, fondée sur Open RAIL-M : lisez-la avant un usage commercial.
 
-Les poids du modèle ont leur propre licence, fondée sur Open RAIL-M : lisez-la avant un usage commercial.
+Si Claude signale que `lit` manque, l'installation automatique a échoué, par exemple parce que l'ordinateur était hors ligne. Lancez `npm i -g @llamaindex/liteparse@2.26.0` : le plugin trouve aussi un LiteParse installé ainsi.
 
 ## Utiliser
 
@@ -38,9 +35,10 @@ Lancez `/plugin marketplace update jeremygachet`, puis `/plugin update ocria-nan
 ## Développer
 
 ```
+npm ci --ignore-scripts --prefix plugins/ocria-nano
 node --test plugins/ocria-nano/tests/convert.test.mjs
 claude plugin validate --strict .
 claude --plugin-dir plugins/ocria-nano
 ```
 
-Augmentez `version` dans `.claude-plugin/plugin.json` à chaque modification : les utilisateurs ne reçoivent une mise à jour que si elle change. Elle est indépendante de la version de l'application.
+Augmentez `version` dans `.claude-plugin/plugin.json` à chaque modification : les utilisateurs ne reçoivent une mise à jour que si elle change. Elle est indépendante de la version de l'application. Pour changer la version de LiteParse, modifiez `package.json`, puis lancez `npm install --package-lock-only` dans ce dossier : Claude Code n'installe rien si les deux fichiers ne concordent pas.
