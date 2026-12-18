@@ -8,7 +8,7 @@ OCRia-nano Desktop is a free, local desktop app that converts PDF to Markdown, t
 
 ![OCRia-nano Desktop main window in the default light theme: a white window with a light blue drop zone, a format list, a destination button and a list of converted files](docs/images/main-window.png)
 
-You drop one or more PDFs on the window, choose a format and a destination folder, and the files are converted on your computer. The app is a front end for `lit`, the command-line tool of [LiteParse](https://github.com/run-llama/liteparse), LlamaIndex's open-source local document parser. OCRia-nano is the small OCR and layout model (8 to 32 million parameters) that `lit` runs on the CPU. LlamaIndex publishes both; this app is a separate project that only calls them.
+You drop one or more PDFs on the window, choose a format and a destination folder, and the files are converted on your computer. The app is a front end for `lit`, the command-line tool of [LiteParse](https://github.com/run-llama/liteparse), LlamaIndex's open-source local document parser. OCRia-nano is the small OCR and layout model (8 to 32 million parameters) that `lit` runs on the CPU. LlamaIndex publishes both; this app is a separate project that only calls them. To convert PDFs from Claude Code instead, install the [Claude plugin](#how-do-i-install-the-claude-code-plugin).
 
 By default the window is white with a light blue drop zone. In the menu (☰), **Settings**, **Appearance** offers a dark theme and the theme of your operating system.
 
@@ -63,6 +63,28 @@ The app needs three things on your computer: the app itself, `lit` from LitePars
 4. Install the model, about 90 MB, once: click **Install the OCRia-nano model** in the app, or run `lit models pull ocria-nano` in a terminal. The model download keeps its own button; installing LiteParse does not start it.
 
 If something is still missing when you start the app, a banner names it, with an **Install LiteParse** button when `lit` is missing and an **Install the OCRia-nano model** button when the model is. The app accepts no files until the check passes. If you click **Install LiteParse** without Rust on the computer, the banner reads "Rust is required to install LiteParse": install Rust, then click **Retry**. The [user guide](docs/user-guide.en.md) walks through each step with the exact messages. To build on Ubuntu you need a few system libraries, listed in the [technical guide](docs/technical.en.md).
+
+## How do I install the Claude Code plugin?
+
+The plugin lets Claude convert your PDFs when you ask in your own words. It works without the desktop app and without Rust.
+
+1. Install [Node.js](https://nodejs.org) 18 or later, with npm, and Git if you do not have them.
+2. In Claude Code, run these commands one at a time:
+
+   ```
+   /plugin marketplace add jeremygachet/rust-ocria-windows-linux
+   /plugin install ocria-nano@jeremygachet
+   /reload-plugins
+   ```
+
+   LiteParse is installed with the plugin.
+3. Ask, for example, "convert the PDFs in this folder to Markdown". The first time, Claude asks you before it downloads the OCRia-nano model (about 75 MB, plus ONNX Runtime: 160 MB on Windows).
+
+The [licence of the model](#is-ocria-nano-free-for-commercial-use) also applies to the plugin. To avoid its commercial limit, ask Claude to use Tesseract.
+
+The PDF is converted on your computer, but the text that Claude reads from the result is sent to Claude. The plugin is tested in Claude Code on Windows; it has not been tested on macOS or in Claude's Chat and Cowork.
+
+More: [plugin page](plugins/ocria-nano/README.md) (use, update, troubleshooting) and [administrator guide](docs/admin/admin-guide.en.md) (deploy it to a whole organisation).
 
 ## How do I convert my first PDF?
 
@@ -141,16 +163,13 @@ It is not tested there. Windows 10 and 11 and Ubuntu 22.04 and later are the sup
 
 The app stops every running `lit` process together with the processes it started, deletes the partial output files and drops the waiting files. It also stops a running LiteParse installation or model download. There is no confirmation prompt.
 
-## Can Claude use OCRia-nano?
-
-Yes, in Claude Code, through the plugin of this repository: `/plugin marketplace add jeremygachet/rust-ocria-windows-linux`, then `/plugin install ocria-nano@jeremygachet`. It calls `lit` directly and does not need the app. See the [plugin page](plugins/ocria-nano/README.md).
-
 ## Documentation
 
 - [User guide, English](docs/user-guide.en.md): installation, first launch, conversion, settings, troubleshooting.
 - [Guide d'utilisation, français](docs/user-guide.fr.md): the same guide in French.
 - [Technical guide, English](docs/technical.en.md): architecture, `lit` integration, queue, build, tests, CI, contributing.
 - [Guide technique, français](docs/technical.fr.md): the same guide in French.
+- [Claude Code plugin](plugins/ocria-nano/README.md) and [administrator guide](docs/admin/admin-guide.en.md): installation for one person or a whole organisation.
 - [README en français](README.fr.md): the same page in French.
 
 ## Under which licence is OCRia-nano Desktop released?
