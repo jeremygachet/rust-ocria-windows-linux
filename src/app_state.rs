@@ -23,6 +23,13 @@ pub enum JobState {
     Failed { error: JobError },
 }
 
+impl JobState {
+    /// Whether the job reached a final outcome (done or failed).
+    fn is_finished(&self) -> bool {
+        matches!(self, JobState::Done { .. } | JobState::Failed { .. })
+    }
+}
+
 /// One line of the job list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JobRow {
@@ -80,13 +87,6 @@ pub struct AppState {
     next_id: u64,
 }
 
-impl JobState {
-    /// Whether the job reached a final outcome (done or failed).
-    fn is_finished(&self) -> bool {
-        matches!(self, JobState::Done { .. } | JobState::Failed { .. })
-    }
-}
-
 impl AppState {
     /// Accepts the PDFs among `paths`, adds a waiting row for each and returns the jobs to submit.
     ///
@@ -104,28 +104,18 @@ impl AppState {
             over_limit,
         });
 
-        result
-            .accepted
-            .into_iter()
-            .map(|input| {
-                let id = JobId(self.next_id);
-                self.next_id += 1;
-                self.jobs.push(JobRow {
-                    id,
-                    input: input.clone(),
-                    state: JobState::Waiting,
-                });
-                let spec = JobSpec {
-                    input,
-                    destination: settings.destination.clone(),
-                    format: settings.output_format,
-                    ocr_language: settings.ocr_language.clone(),
-                    target_pages: non_empty(&settings.target_pages),
-                    password: non_empty(&settings.password),
-                };
-                (id, spec)
-            })
-            .collect()
+        let mut submitted = Vec::with_capacity(result.accepted.len());
+        for input in result.accepted {
+            let id = JobId(self.next_id);
+            self.next_id += 1;
+            self.jobs.push(JobRow {
+                id,
+                input: input.clone(),
+                state: JobState::Waiting,
+            });
+            submitted.push((id, spec_for(input, settings)));
+        }
+        submitted
     }
 
     /// Applies a queue event to the matching row; a cancelled job leaves the list.
@@ -180,6 +170,18 @@ impl AppState {
         if let Some(row) = self.jobs.iter_mut().find(|row| row.id == id) {
             row.state = state;
         }
+    }
+}
+
+/// The conversion request for `input`, with the current `settings` copied into it.
+fn spec_for(input: PathBuf, settings: &Settings) -> JobSpec {
+    JobSpec {
+        input,
+        destination: settings.destination.clone(),
+        format: settings.output_format,
+        ocr_language: settings.ocr_language.clone(),
+        target_pages: non_empty(&settings.target_pages),
+        password: non_empty(&settings.password),
     }
 }
 
@@ -435,6 +437,36 @@ mod tests {
                 over_limit: 0
             })
         );
+    }
+
+    #[test]
+    fn a_pdf_whose_earlier_row_finished_can_be_added_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let done = touch(dir.path(), "done.pdf");
+        let failed = touch(dir.path(), "failed.pdf");
+        let settings = settings_with(10);
+        let mut state = ready();
+        let first = state.add_files(&[done.clone(), failed.clone()], &settings);
+        state.apply(JobEvent::Succeeded {
+            id: first[0].0,
+            output: PathBuf::from("/out/done.md"),
+        });
+        state.apply(JobEvent::Failed {
+            id: first[1].0,
+            error: JobError::DestinationMissing,
+        });
+
+        let again = state.add_files(&[done.clone(), failed.clone()], &settings);
+
+        assert_eq!(
+            again
+                .iter()
+                .map(|(_, spec)| spec.input.clone())
+                .collect::<Vec<_>>(),
+            vec![done, failed]
+        );
+        assert_eq!(state.jobs.len(), 4, "2 finished rows + 2 new rows");
+        assert_eq!(state.notice, None);
     }
 
     #[test]

@@ -70,18 +70,16 @@ mod tests {
     }
 
     #[test]
-    fn serde_lowercase() {
+    fn serde_spellings_round_trip_for_every_format() {
         #[derive(serde::Serialize, serde::Deserialize)]
         struct W {
             f: OutputFormat,
         }
-        assert_eq!(
-            toml::to_string(&W {
-                f: OutputFormat::Json
-            })
-            .unwrap()
-            .trim(),
-            r#"f = "json""#
-        );
+        let spellings = ["markdown", "text", "json"];
+        for (format, spelling) in OutputFormat::ALL.into_iter().zip(spellings) {
+            let text = toml::to_string(&W { f: format }).unwrap();
+            assert_eq!(text.trim(), format!(r#"f = "{spelling}""#));
+            assert_eq!(toml::from_str::<W>(&text).unwrap().f, format);
+        }
     }
 }
