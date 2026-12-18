@@ -1,0 +1,60 @@
+name: Release
+
+# Push a tag such as v0.1.0 to build the binaries and publish a GitHub Release.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: windows-latest
+            bin: target/release/ocria-nano-desktop.exe
+            asset: ocria-nano-desktop-${{ github.ref_name }}-windows-x86_64.exe
+          - os: ubuntu-latest
+            bin: target/release/ocria-nano-desktop
+            asset: ocria-nano-desktop-${{ github.ref_name }}-linux-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install system libraries (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+
+      - name: Check tag matches Cargo.toml version
+        shell: bash
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          [ "v$v" = "${{ github.ref_name }}" ] || { echo "Tag ${{ github.ref_name }} != Cargo version v$v"; exit 1; }
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Stage asset and checksum
+        shell: bash
+        run: |
+          cp "${{ matrix.bin }}" "${{ matrix.asset }}"
+          sha256sum "${{ matrix.asset }}" > "${{ matrix.asset }}.sha256"
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            ${{ matrix.asset }}
+            ${{ matrix.asset }}.sha256
