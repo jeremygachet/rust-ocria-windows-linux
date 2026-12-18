@@ -189,6 +189,15 @@ fn places_in(root: &Path) -> SearchPlaces {
     }
 }
 
+/// The file a found `lit` is, whatever its spelling: on Windows the `PATH` lookup appends the
+/// extension as `PATHEXT` spells it (`.EXE`), the file system does not care.
+fn program_of(lit: &LitStatus) -> std::path::PathBuf {
+    let LitStatus::Found { program, .. } = lit else {
+        panic!("LiteParse was not found: {lit:?}");
+    };
+    std::fs::canonicalize(program).expect("the program exists")
+}
+
 fn found(program: &Path) -> LitStatus {
     LitStatus::Found {
         program: program.to_path_buf(),
@@ -249,7 +258,10 @@ fn the_candidates_are_tried_in_order_configured_then_path_then_cargo() {
         detect_engine_in(Some(&configured), &places).0,
         found(&configured)
     );
-    assert_eq!(detect_engine_in(None, &places).0, found(&on_path));
+    assert_eq!(
+        program_of(&detect_engine_in(None, &places).0),
+        std::fs::canonicalize(&on_path).expect("the program exists")
+    );
     std::fs::remove_file(&on_path).expect("remove the lit of the PATH");
     assert_eq!(detect_engine_in(None, &places).0, found(&installed));
 }

@@ -27,10 +27,13 @@ fn ready() -> EngineStatus {
     }
 }
 
+/// A model whose user already answered the question about installing LiteParse, so that the
+/// dialog of the first launch does not cover the screen these tests look at.
 fn model(engine: EngineStatus, language: Lang) -> UiModel {
     let mut model = UiModel::new(Settings {
         language,
         destination: PathBuf::from("/tmp/out"),
+        liteparse_install_asked: true,
         ..Settings::default()
     });
     model.state.engine = engine;
@@ -565,4 +568,295 @@ fn real_rows_stay_visible_on_the_early_tour_steps() {
     h.run();
     assert!(h.query_by_label("real.pdf").is_some());
     assert!(h.query_by_label("report.pdf").is_none());
+}
+
+const INSTALL_COMMAND: &str = "cargo install liteparse --version =2.26.0 --locked";
+const DIALOG_TITLE: &str = "Install LiteParse?";
+
+/// A first launch: LiteParse is missing and the user was not asked yet.
+fn first_launch(language: Lang) -> UiModel {
+    let mut m = model(EngineStatus::LitMissing, language);
+    m.settings.liteparse_install_asked = false;
+    m
+}
+
+fn actions_of<'a>(harness: &'a Harness<'static, Frame>) -> &'a [UiAction] {
+    &harness.state().1
+}
+
+#[test]
+fn missing_lit_banner_offers_to_install_liteparse() {
+    let mut h = harness(model(EngineStatus::LitMissing, Lang::En));
+    h.run();
+    assert!(h.query_by_label(DIALOG_TITLE).is_none());
+    h.get_by_label("Install LiteParse").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::InstallLiteParse));
+    assert!(!actions_of(&h).contains(&UiAction::RecheckEngine));
+}
+
+#[test]
+fn installing_liteparse_banner_shows_the_last_line_and_a_cancel_button() {
+    let mut h = harness(model(
+        EngineStatus::InstallingLiteParse {
+            last_line: "Compiling liteparse v2.26.0".into(),
+        },
+        Lang::En,
+    ));
+    // The spinner repaints forever, so the layout never "settles".
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Installing LiteParse… this can take several minutes")
+            .is_some()
+    );
+    assert!(h.query_by_label("Compiling liteparse v2.26.0").is_some());
+    assert!(h.query_by_label("Install LiteParse").is_none());
+    assert!(h.query_by_label("Retry").is_none());
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    assert!(actions_of(&h).contains(&UiAction::CancelLiteParseInstall));
+}
+
+#[test]
+fn failed_liteparse_install_shows_the_message_and_retries_the_install() {
+    let mut h = harness(model(
+        EngineStatus::LiteParseInstallFailed {
+            message: "error: failed to compile `liteparse v2.26.0`".into(),
+        },
+        Lang::En,
+    ));
+    h.run();
+    assert!(
+        h.query_by_label("LiteParse could not be installed")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label("error: failed to compile `liteparse v2.26.0`")
+            .is_some()
+    );
+    h.get_by_label("Retry").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::InstallLiteParse));
+}
+
+#[test]
+fn missing_cargo_says_that_rust_is_required_and_retries_the_install() {
+    let mut h = harness(model(EngineStatus::CargoMissing, Lang::En));
+    h.run();
+    assert!(
+        h.query_by_label("Rust is required to install LiteParse")
+            .is_some()
+    );
+    assert!(h.query_by_label("https://rustup.rs").is_some());
+    assert!(h.query_by_label(DROP_TITLE_EN).is_none());
+    h.get_by_label("Retry").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::InstallLiteParse));
+}
+
+#[test]
+fn the_new_banners_are_translated() {
+    for (engine, texts) in [
+        (
+            EngineStatus::LitMissing,
+            &["Installer LiteParse", "Réessayer"][..],
+        ),
+        (
+            EngineStatus::CargoMissing,
+            &["Rust est nécessaire pour installer LiteParse", "Réessayer"][..],
+        ),
+        (
+            EngineStatus::LiteParseInstallFailed {
+                message: "boom".into(),
+            },
+            &["LiteParse n'a pas pu être installé", "Réessayer"][..],
+        ),
+    ] {
+        let mut h = harness(model(engine.clone(), Lang::Fr));
+        h.run();
+        for text in texts {
+            assert!(h.query_by_label(text).is_some(), "{engine:?}: {text:?}");
+        }
+    }
+    let mut h = harness(model(
+        EngineStatus::InstallingLiteParse {
+            last_line: String::new(),
+        },
+        Lang::Fr,
+    ));
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Installation de LiteParse… cela peut prendre plusieurs minutes")
+            .is_some()
+    );
+    assert!(h.query_by_label("Annuler").is_some());
+}
+
+#[test]
+fn a_first_launch_without_liteparse_asks_before_anything_runs() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    for text in [
+        DIALOG_TITLE,
+        INSTALL_COMMAND,
+        "Install",
+        "Not now",
+        "Nothing else on this computer is changed.",
+    ] {
+        assert!(
+            h.query_all_by_label_contains(text).next().is_some(),
+            "missing {text:?}"
+        );
+    }
+    // Showing the question runs nothing: only a click does.
+    assert!(actions_of(&h).is_empty(), "{:?}", actions_of(&h));
+}
+
+#[test]
+fn the_dialog_names_what_the_command_needs_in_both_languages() {
+    for (language, words) in [
+        (
+            Lang::En,
+            ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"],
+        ),
+        (
+            Lang::Fr,
+            ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"],
+        ),
+    ] {
+        let mut h = harness(first_launch(language));
+        h.run();
+        for word in words {
+            assert!(
+                h.query_all_by_label_contains(word).next().is_some(),
+                "{language:?}: {word}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_dialog_is_in_french_for_a_french_user() {
+    let mut h = harness(first_launch(Lang::Fr));
+    h.run();
+    for text in [
+        "Installer LiteParse\u{a0}?",
+        "Installer",
+        "Plus tard",
+        INSTALL_COMMAND,
+    ] {
+        assert!(
+            h.query_all_by_label_contains(text).next().is_some(),
+            "missing {text:?}"
+        );
+    }
+    assert!(h.query_by_label(DIALOG_TITLE).is_none());
+}
+
+#[test]
+fn validating_the_dialog_asks_to_install() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    h.get_by_label("Install").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::InstallLiteParse));
+    assert!(!actions_of(&h).contains(&UiAction::SkipLiteParseInstall));
+}
+
+#[test]
+fn not_now_declines_without_installing() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    h.get_by_label("Not now").click();
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::SkipLiteParseInstall));
+    assert!(!actions_of(&h).contains(&UiAction::InstallLiteParse));
+}
+
+#[test]
+fn escape_declines_too() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(actions_of(&h).contains(&UiAction::SkipLiteParseInstall));
+    assert!(!actions_of(&h).contains(&UiAction::InstallLiteParse));
+}
+
+#[test]
+fn a_click_outside_the_dialog_decides_nothing() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    click_at(&mut h, egui::pos2(20.0, 620.0));
+    assert!(actions_of(&h).is_empty(), "{:?}", actions_of(&h));
+    assert!(h.query_by_label(DIALOG_TITLE).is_some());
+}
+
+#[test]
+fn the_screen_below_the_dialog_does_not_react() {
+    let mut h = harness(first_launch(Lang::En));
+    h.run();
+    // The banner button is right under the dialog's backdrop: a real click must not reach it.
+    let retry = h.get_by_label("Retry").rect().center();
+    click_at(&mut h, retry);
+    assert!(actions_of(&h).is_empty(), "{:?}", actions_of(&h));
+}
+
+#[test]
+fn the_dialog_is_not_shown_again_once_answered() {
+    let mut m = first_launch(Lang::En);
+    m.settings.liteparse_install_asked = true;
+    let mut h = harness(m);
+    h.run();
+    assert!(h.query_by_label(DIALOG_TITLE).is_none());
+    assert!(h.query_by_label("Not now").is_none());
+}
+
+#[test]
+fn the_dialog_waits_until_the_tour_is_closed() {
+    let mut m = first_launch(Lang::En);
+    m.tour = Some((Tour::default(), Instant::now()));
+    let mut h = harness(m);
+    h.run();
+    assert!(h.query_by_label(DIALOG_TITLE).is_none());
+    assert!(h.query_by_label("Not now").is_none());
+
+    h.state_mut().0.tour = None;
+    h.run();
+    assert!(h.query_by_label(DIALOG_TITLE).is_some());
+}
+
+#[test]
+fn the_dialog_only_asks_while_lit_is_missing() {
+    for engine in [
+        EngineStatus::Checking,
+        EngineStatus::NotLiteParse,
+        EngineStatus::ModelMissing,
+        EngineStatus::ModelIncomplete,
+        EngineStatus::CargoMissing,
+        EngineStatus::LiteParseInstallFailed {
+            message: "boom".into(),
+        },
+        ready(),
+    ] {
+        let mut m = first_launch(Lang::En);
+        m.state.engine = engine.clone();
+        let mut h = harness(m);
+        h.run_steps(3);
+        assert!(h.query_by_label(DIALOG_TITLE).is_none(), "{engine:?}");
+    }
+}
+
+/// A real pointer click (not an accessibility action) at `pos`.
+fn click_at(harness: &mut Harness<'static, Frame>, pos: egui::Pos2) {
+    harness.event(egui::Event::PointerMoved(pos));
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
 }

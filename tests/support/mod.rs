@@ -8,7 +8,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use egui_kittest::Harness;
+use ocria_nano_desktop::app_state::EngineStatus;
+use ocria_nano_desktop::ui::OcriaApp;
+
+/// Generous upper bound for anything that should happen "soon" on a loaded machine.
+pub const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Copies the `fake-lit` test executable into `dir` as `lit` (keeping the `.exe` suffix on
 /// Windows), writes its `fake_lit.conf` next to the copy and returns the copy.
@@ -57,4 +64,31 @@ fn wait_until_executable(program: &Path) {
             _ => return,
         }
     }
+}
+
+/// Steps the app until `done` holds, so that the background threads get the time to answer.
+pub fn wait_until(
+    harness: &mut Harness<'static, OcriaApp>,
+    what: &str,
+    done: impl Fn(&OcriaApp) -> bool,
+) {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        harness.step();
+        if done(harness.state()) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}; engine: {:?}",
+            harness.state().model().state.engine
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+pub fn wait_for_engine(harness: &mut Harness<'static, OcriaApp>, expected: &EngineStatus) {
+    wait_until(harness, &format!("{expected:?}"), |app| {
+        app.model().state.engine == *expected
+    });
 }

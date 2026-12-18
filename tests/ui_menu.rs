@@ -550,6 +550,8 @@ fn a_missing_model_can_be_installed_from_the_settings() {
 fn a_missing_lit_is_reported_in_the_settings() {
     let mut m = model_with_settings_open(Lang::En);
     m.state.engine = EngineStatus::LitMissing;
+    // Already answered: the dialog of the first launch would cover the window under test.
+    m.settings.liteparse_install_asked = true;
     let mut h = harness(m);
     h.run();
     assert_eq!(

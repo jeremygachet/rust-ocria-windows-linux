@@ -10,6 +10,7 @@ mod dialog;
 mod drop_zone;
 mod engine_banner;
 mod help;
+mod install_dialog;
 mod job_list;
 mod menu;
 mod settings_panel;
@@ -48,6 +49,13 @@ pub enum UiAction {
     RevealOutput(PathBuf),
     /// Run `lit models pull ocria-nano`.
     InstallModel,
+    /// Run `cargo install liteparse …`: the user validated it, in the dialog of the first
+    /// launch or with the banner button.
+    InstallLiteParse,
+    /// The user answered "not now" to the question about installing LiteParse.
+    SkipLiteParseInstall,
+    /// Stop the running `cargo install`.
+    CancelLiteParseInstall,
     /// Detect `lit` and the model again.
     RecheckEngine,
     /// Open the file picker for the LiteParse executable.
@@ -126,6 +134,7 @@ pub fn show(ui: &mut Ui, model: &mut UiModel) -> Vec<UiAction> {
     });
     actions.extend(settings_panel::show_settings(ui.ctx(), model));
     help::show_help(ui.ctx(), model);
+    actions.extend(install_dialog::show_install_dialog(ui.ctx(), model));
     // Drawn last, once the tour targets of this frame are known.
     actions.extend(tour_overlay::show_tour(ui.ctx(), model));
     actions

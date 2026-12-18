@@ -83,6 +83,19 @@ pub enum Msg {
     Installing,
     InstallFailed,
     Retry,
+    InstallLiteParseTitle,
+    InstallLiteParseIntro,
+    InstallLiteParseNeeds,
+    InstallLiteParseNothingElse,
+    InstallLiteParseConfirm,
+    InstallLiteParse,
+    InstallLiteParseLater,
+    InstallingLiteParse,
+    CancelInstall,
+    LiteParseInstallFailed,
+    LiteParseThreadFailed,
+    CargoMissingTitle,
+    CargoMissingBody,
     ErrDestinationMissing,
     ErrSpawn,
     ErrExit,
@@ -189,6 +202,56 @@ pub fn t(lang: Lang, msg: Msg) -> &'static str {
         Msg::Installing => ("Installing OCRia-nano…", "Installation d'OCRia-nano…"),
         Msg::InstallFailed => ("Installation failed", "Échec de l'installation"),
         Msg::Retry => ("Retry", "Réessayer"),
+        Msg::InstallLiteParseTitle => ("Install LiteParse?", "Installer LiteParse\u{a0}?"),
+        Msg::InstallLiteParseIntro => (
+            "OCRia-nano needs LiteParse (its `lit` command), which is not installed on this \
+             computer. The app can install it for you by running this command:",
+            "OCRia-nano a besoin de LiteParse (sa commande `lit`), qui n'est pas installé sur \
+             cet ordinateur. L'application peut l'installer pour vous en lançant cette \
+             commande\u{a0}:",
+        ),
+        Msg::InstallLiteParseNeeds => (
+            "It downloads components from crates.io and compiles them on this computer: an \
+             internet connection is required and it can take several minutes. It also needs \
+             Rust (the `cargo` command), CMake and a C++ compiler (on Windows, the Microsoft \
+             C++ Build Tools).",
+            "Elle télécharge des composants depuis crates.io et les compile sur cet \
+             ordinateur\u{a0}: une connexion à Internet est nécessaire et cela peut prendre \
+             plusieurs minutes. Il faut aussi Rust (la commande `cargo`), CMake et un \
+             compilateur C++ (sous Windows, les Microsoft C++ Build Tools).",
+        ),
+        Msg::InstallLiteParseNothingElse => (
+            "LiteParse is installed for your user account only, in the `bin` folder of cargo. \
+             Nothing else on this computer is changed.",
+            "LiteParse est installé pour votre compte utilisateur uniquement, dans le dossier \
+             `bin` de cargo. Rien d'autre n'est modifié sur cet ordinateur.",
+        ),
+        Msg::InstallLiteParseConfirm => ("Install", "Installer"),
+        Msg::InstallLiteParse => ("Install LiteParse", "Installer LiteParse"),
+        Msg::InstallLiteParseLater => ("Not now", "Plus tard"),
+        Msg::InstallingLiteParse => (
+            "Installing LiteParse… this can take several minutes",
+            "Installation de LiteParse… cela peut prendre plusieurs minutes",
+        ),
+        Msg::CancelInstall => ("Cancel", "Annuler"),
+        Msg::LiteParseInstallFailed => (
+            "LiteParse could not be installed",
+            "LiteParse n'a pas pu être installé",
+        ),
+        Msg::LiteParseThreadFailed => (
+            "The installation could not be started.",
+            "L'installation n'a pas pu démarrer.",
+        ),
+        Msg::CargoMissingTitle => (
+            "Rust is required to install LiteParse",
+            "Rust est nécessaire pour installer LiteParse",
+        ),
+        Msg::CargoMissingBody => (
+            "The `cargo` command was not found on this computer. Install Rust, which provides \
+             it, then click Retry.",
+            "La commande `cargo` est introuvable sur cet ordinateur. Installez Rust, qui la \
+             fournit, puis cliquez sur Réessayer.",
+        ),
         Msg::ErrDestinationMissing => (
             "The destination folder does not exist.",
             "Le dossier de destination n'existe pas.",
@@ -596,6 +659,19 @@ mod tests {
         Installing,
         InstallFailed,
         Retry,
+        InstallLiteParseTitle,
+        InstallLiteParseIntro,
+        InstallLiteParseNeeds,
+        InstallLiteParseNothingElse,
+        InstallLiteParseConfirm,
+        InstallLiteParse,
+        InstallLiteParseLater,
+        InstallingLiteParse,
+        CancelInstall,
+        LiteParseInstallFailed,
+        LiteParseThreadFailed,
+        CargoMissingTitle,
+        CargoMissingBody,
         ErrDestinationMissing,
         ErrSpawn,
         ErrExit,
@@ -756,5 +832,44 @@ mod tests {
         );
         assert_eq!(en(Msg::TourMenu), "Settings, help and this tour live here.");
         assert_eq!(en(Msg::TourFinish), "Finish");
+    }
+
+    #[test]
+    fn the_install_dialog_and_banners_are_worded_in_both_languages() {
+        let en = |m| t(Lang::En, m);
+        let fr = |m| t(Lang::Fr, m);
+        assert_eq!(en(Msg::InstallLiteParseTitle), "Install LiteParse?");
+        assert_eq!(fr(Msg::InstallLiteParseTitle), "Installer LiteParse\u{a0}?");
+        assert_eq!(en(Msg::InstallLiteParseConfirm), "Install");
+        assert_eq!(fr(Msg::InstallLiteParseConfirm), "Installer");
+        assert_eq!(en(Msg::InstallLiteParse), "Install LiteParse");
+        assert_eq!(fr(Msg::InstallLiteParse), "Installer LiteParse");
+        assert_eq!(en(Msg::InstallLiteParseLater), "Not now");
+        assert_eq!(fr(Msg::InstallLiteParseLater), "Plus tard");
+        assert_eq!(en(Msg::CancelInstall), "Cancel");
+        assert_eq!(fr(Msg::CancelInstall), "Annuler");
+        assert_eq!(
+            en(Msg::CargoMissingTitle),
+            "Rust is required to install LiteParse"
+        );
+        assert_eq!(
+            fr(Msg::CargoMissingTitle),
+            "Rust est nécessaire pour installer LiteParse"
+        );
+    }
+
+    #[test]
+    fn the_install_dialog_says_what_it_needs_and_that_nothing_else_changes() {
+        for lang in Lang::ALL {
+            let needs = t(lang, Msg::InstallLiteParseNeeds);
+            for word in ["crates.io", "cargo", "CMake", "Microsoft C++ Build Tools"] {
+                assert!(
+                    needs.contains(word),
+                    "{lang:?}: {word} is missing from {needs:?}"
+                );
+            }
+        }
+        assert!(t(Lang::En, Msg::InstallLiteParseNothingElse).contains("Nothing else"));
+        assert!(t(Lang::Fr, Msg::InstallLiteParseNothingElse).contains("Rien d'autre"));
     }
 }

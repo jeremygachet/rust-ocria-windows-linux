@@ -9,6 +9,9 @@ use crate::i18n::{Lang, Msg, t};
 /// Where the user finds how to install LiteParse.
 const LITEPARSE_URL: &str = "https://github.com/run-llama/liteparse";
 
+/// Where the user installs Rust, which provides `cargo`.
+const RUSTUP_URL: &str = "https://rustup.rs";
+
 /// Draws the banner for `engine` and returns the action of its button, if clicked.
 ///
 /// `Ready` has nothing to say: the caller shows the drop zone instead.
@@ -27,8 +30,41 @@ pub fn show(ui: &mut Ui, lang: Lang, engine: &EngineStatus) -> Option<UiAction> 
                 ui.strong(t(lang, Msg::LitMissingTitle));
                 ui.label(t(lang, Msg::LitMissingBody));
                 ui.hyperlink(LITEPARSE_URL);
+                ui.horizontal(|ui| {
+                    if ui.button(t(lang, Msg::InstallLiteParse)).clicked() {
+                        action = Some(UiAction::InstallLiteParse);
+                    }
+                    if ui.button(t(lang, Msg::Retry)).clicked() {
+                        action = Some(UiAction::RecheckEngine);
+                    }
+                });
+            }
+            EngineStatus::InstallingLiteParse { last_line } => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.strong(t(lang, Msg::InstallingLiteParse));
+                });
+                if !last_line.is_empty() {
+                    ui.add(Label::new(RichText::new(last_line).monospace().small()));
+                }
+                if ui.button(t(lang, Msg::CancelInstall)).clicked() {
+                    action = Some(UiAction::CancelLiteParseInstall);
+                }
+            }
+            EngineStatus::LiteParseInstallFailed { message } => {
+                ui.strong(t(lang, Msg::LiteParseInstallFailed));
+                ui.add(Label::new(RichText::new(message).monospace().small()));
                 if ui.button(t(lang, Msg::Retry)).clicked() {
-                    action = Some(UiAction::RecheckEngine);
+                    action = Some(UiAction::InstallLiteParse);
+                }
+            }
+            EngineStatus::CargoMissing => {
+                ui.strong(t(lang, Msg::CargoMissingTitle));
+                ui.label(t(lang, Msg::CargoMissingBody));
+                ui.hyperlink(RUSTUP_URL);
+                // The user already validated the installation: trying again goes on with it.
+                if ui.button(t(lang, Msg::Retry)).clicked() {
+                    action = Some(UiAction::InstallLiteParse);
                 }
             }
             EngineStatus::NotLiteParse => {

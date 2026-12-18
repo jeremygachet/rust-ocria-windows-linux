@@ -98,6 +98,12 @@ mod tests {
         path
     }
 
+    /// The file `path` names, whatever its spelling: on Windows `which` appends the extension as
+    /// `PATHEXT` spells it (`.EXE`), the file system does not care.
+    fn same_file(path: Option<PathBuf>) -> Option<PathBuf> {
+        path.map(|path| fs::canonicalize(path).expect("the program exists"))
+    }
+
     fn path_of(dirs: &[&Path]) -> Option<OsString> {
         Some(std::env::join_paths(dirs).expect("join the PATH"))
     }
@@ -115,7 +121,7 @@ mod tests {
             home: None,
         };
 
-        assert_eq!(places.find_cargo(), Some(found));
+        assert_eq!(same_file(places.find_cargo()), same_file(Some(found)));
     }
 
     #[test]
@@ -240,7 +246,10 @@ mod tests {
             home: None,
         };
 
-        assert_eq!(places.find_on_path("lit"), Some(found));
+        assert_eq!(
+            same_file(places.find_on_path("lit")),
+            same_file(Some(found))
+        );
         assert_eq!(places.find_on_path("other"), None);
         assert_eq!(SearchPlaces::default().find_on_path("lit"), None);
     }

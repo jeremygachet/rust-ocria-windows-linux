@@ -60,6 +60,12 @@ pub enum EngineStatus {
     Checking,
     /// No `lit` executable was found.
     LitMissing,
+    /// LiteParse is being installed with `cargo install`; `last_line` is the latest progress line.
+    InstallingLiteParse { last_line: String },
+    /// The LiteParse installation failed; `message` holds the last lines `cargo` printed.
+    LiteParseInstallFailed { message: String },
+    /// LiteParse cannot be installed because `cargo` (Rust) was not found.
+    CargoMissing,
     /// An executable named `lit` exists but is not LiteParse.
     NotLiteParse,
     /// LiteParse is there, the OCRia-nano model is not installed.
@@ -485,6 +491,13 @@ mod tests {
             EngineStatus::InstallFailed {
                 message: "network unreachable".into(),
             },
+            EngineStatus::InstallingLiteParse {
+                last_line: "Compiling liteparse".into(),
+            },
+            EngineStatus::LiteParseInstallFailed {
+                message: "error: failed to compile".into(),
+            },
+            EngineStatus::CargoMissing,
         ];
         for engine in not_ready {
             let mut state = AppState {

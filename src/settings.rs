@@ -50,6 +50,8 @@ pub struct Settings {
     pub language: Lang,
     /// Whether the demo tour has been shown or skipped.
     pub demo_tour_seen: bool,
+    /// Whether the user was asked, once, if the app may install LiteParse (`cargo install`).
+    pub liteparse_install_asked: bool,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             lit_path: None,
             language: detect_lang(),
             demo_tour_seen: false,
+            liteparse_install_asked: false,
         }
     }
 }
@@ -120,6 +123,8 @@ impl Settings {
             lit_path: field(table, "lit_path"),
             language: field(table, "language").unwrap_or(defaults.language),
             demo_tour_seen: field(table, "demo_tour_seen").unwrap_or(defaults.demo_tour_seen),
+            liteparse_install_asked: field(table, "liteparse_install_asked")
+                .unwrap_or(defaults.liteparse_install_asked),
         }
         .sanitized()
     }
@@ -263,6 +268,57 @@ mod tests {
     }
 
     #[test]
+    fn the_user_is_not_asked_about_installing_liteparse_until_it_happens() {
+        assert!(!Settings::default().liteparse_install_asked);
+    }
+
+    #[test]
+    fn the_install_question_is_remembered_in_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        let asked = Settings {
+            liteparse_install_asked: true,
+            ..Settings::default()
+        };
+
+        asked.save_to(&path).unwrap();
+
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("liteparse_install_asked = true"), "{text}");
+        assert!(Settings::load_from(&path).liteparse_install_asked);
+    }
+
+    #[test]
+    fn a_file_from_before_the_install_question_means_it_was_not_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(&path, "demo_tour_seen = true\nmax_files = 3\n").unwrap();
+
+        let loaded = Settings::load_from(&path);
+
+        assert!(!loaded.liteparse_install_asked);
+        assert!(loaded.demo_tour_seen);
+        assert_eq!(loaded.max_files, 3);
+    }
+
+    #[test]
+    fn a_wrong_type_for_the_install_question_keeps_the_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        std::fs::write(
+            &path,
+            "liteparse_install_asked = \"yes\"\ndemo_tour_seen = true\nmax_files = 3\n",
+        )
+        .unwrap();
+
+        let loaded = Settings::load_from(&path);
+
+        assert!(!loaded.liteparse_install_asked);
+        assert!(loaded.demo_tour_seen);
+        assert_eq!(loaded.max_files, 3);
+    }
+
+    #[test]
     fn sanitized_clamps_and_repairs() {
         let s = Settings {
             parallelism: 0,
@@ -358,6 +414,7 @@ mod tests {
             lit_path: Some(PathBuf::from("/opt/lit")),
             language: Lang::Fr,
             demo_tour_seen: true,
+            liteparse_install_asked: true,
         };
         original.save_to(&path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();

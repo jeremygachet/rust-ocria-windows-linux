@@ -14,8 +14,10 @@ use egui::Ui;
 
 use super::{UiAction, UiModel, show};
 use crate::app_state::EngineStatus;
+use crate::engine::install::{InstallError, install_liteparse};
 use crate::engine::lit::LitConverter;
-use crate::engine::setup::{LitStatus, ModelStatus, PullError, detect_engine, pull_model};
+use crate::engine::search::SearchPlaces;
+use crate::engine::setup::{LitStatus, ModelStatus, PullError, detect_engine_in, pull_model};
 use crate::engine::{CancelToken, ConversionError, ConversionRequest, Converter};
 use crate::i18n::{Msg, t};
 use crate::queue::{JobEvent, Queue};
@@ -38,6 +40,10 @@ enum Background {
     PullProgress(String),
     /// `lit models pull` ended.
     PullFinished(Result<(), PullError>),
+    /// A progress line of `cargo install liteparse`.
+    InstallProgress(String),
+    /// `cargo install liteparse` ended.
+    InstallFinished(Result<(), InstallError>),
     /// The file picker closed; empty when it was cancelled.
     FilesPicked(Vec<PathBuf>),
     /// The folder picker closed; `None` when it was cancelled.
@@ -92,10 +98,19 @@ impl Converter for LitProgram {
     }
 }
 
-/// A running `lit models pull`.
-struct ModelPull {
+/// A background thread that can be stopped: the model download or the LiteParse installation.
+struct Worker {
     cancel: CancelToken,
     thread: JoinHandle<()>,
+}
+
+impl Worker {
+    /// Cancels the work and waits until the thread ended.
+    fn stop(self) {
+        self.cancel.cancel();
+        // A panicking thread has nothing left to clean up.
+        let _ = self.thread.join();
+    }
 }
 
 /// The application: the screen model, the conversion queue and the background work around them.
@@ -111,7 +126,12 @@ pub struct OcriaApp {
     engine_check: u64,
     /// The `lit_path` setting the latest engine check used.
     checked_lit_path: Option<PathBuf>,
-    pull: Option<ModelPull>,
+    /// The running `lit models pull`.
+    pull: Option<Worker>,
+    /// The running `cargo install liteparse`.
+    liteparse_install: Option<Worker>,
+    /// Where `cargo` and `lit` are looked for.
+    places: SearchPlaces,
     dialog_open: bool,
     /// An empty dialog that already belongs to the application window, refreshed every frame.
     ///
@@ -148,6 +168,17 @@ impl OcriaApp {
         settings: Settings,
         settings_path: Option<PathBuf>,
     ) -> Self {
+        Self::with_places(ctx, settings, settings_path, SearchPlaces::from_env())
+    }
+
+    /// Like [`with_settings`](Self::with_settings) with the places where `cargo` and `lit` are
+    /// looked for given, instead of those of the process.
+    pub fn with_places(
+        ctx: egui::Context,
+        settings: Settings,
+        settings_path: Option<PathBuf>,
+        places: SearchPlaces,
+    ) -> Self {
         let lit_program = LitProgram::default();
         let notify: Arc<dyn Fn() + Send + Sync> = {
             let ctx = ctx.clone();
@@ -167,6 +198,8 @@ impl OcriaApp {
             engine_check: 0,
             checked_lit_path: None,
             pull: None,
+            liteparse_install: None,
+            places,
             dialog_open: false,
             dialog_parent: rfd::FileDialog::new(),
             notice_expires: None,
@@ -232,6 +265,10 @@ impl OcriaApp {
             UiAction::ClearFinished => self.model.state.clear_finished(),
             UiAction::RevealOutput(output) => reveal(&output),
             UiAction::InstallModel => self.install_model(),
+            UiAction::InstallLiteParse => self.install_liteparse(),
+            // "Not now" settles the question as well: it is never asked again.
+            UiAction::SkipLiteParseInstall => self.mark_install_asked(),
+            UiAction::CancelLiteParseInstall => self.cancel_liteparse_install(),
             UiAction::RecheckEngine => self.check_engine(),
             UiAction::OpenSettings => self.model.settings_open = true,
             UiAction::OpenHelp => self.model.help_open = true,
@@ -241,13 +278,14 @@ impl OcriaApp {
         }
     }
 
-    /// Cancels the running conversions and the model download and waits until they ended.
-    /// Safe to call more than once.
+    /// Cancels the running conversions, the model download and the LiteParse installation and
+    /// waits until they ended. Safe to call more than once.
     pub fn shutdown(&mut self) {
         if let Some(pull) = self.pull.take() {
-            pull.cancel.cancel();
-            // A panicking pull thread has nothing left to clean up.
-            let _ = pull.thread.join();
+            pull.stop();
+        }
+        if let Some(install) = self.liteparse_install.take() {
+            install.stop();
         }
         self.queue.shutdown();
     }
@@ -289,6 +327,31 @@ impl OcriaApp {
                         self.model.state.engine = EngineStatus::InstallFailed {
                             message: error.message,
                         };
+                    }
+                }
+            }
+            Background::InstallProgress(line) => {
+                let line = line.trim();
+                if let EngineStatus::InstallingLiteParse { last_line } =
+                    &mut self.model.state.engine
+                    && !line.is_empty()
+                {
+                    line.clone_into(last_line);
+                }
+            }
+            Background::InstallFinished(result) => {
+                if let Some(install) = self.liteparse_install.take() {
+                    // The thread sent this as its last act.
+                    let _ = install.thread.join();
+                }
+                match result {
+                    // Either way, what is installed now is for the detection to say.
+                    Ok(()) | Err(InstallError::Cancelled) => self.check_engine(),
+                    Err(InstallError::CargoMissing) => {
+                        self.model.state.engine = EngineStatus::CargoMissing;
+                    }
+                    Err(InstallError::Failed { message }) => {
+                        self.model.state.engine = EngineStatus::LiteParseInstallFailed { message };
                     }
                 }
             }
@@ -350,9 +413,10 @@ impl OcriaApp {
         self.model.state.engine = EngineStatus::Checking;
         let check = self.engine_check;
         let configured = self.model.settings.lit_path.clone();
+        let places = self.places.clone();
         let mailbox = self.mailbox.clone();
         let started = spawn("engine-check", move || {
-            let (lit, model) = detect_engine(configured.as_deref());
+            let (lit, model) = detect_engine_in(configured.as_deref(), &places);
             mailbox.send(Background::EngineChecked { check, lit, model });
         });
         if started.is_none() {
@@ -386,12 +450,61 @@ impl OcriaApp {
             mailbox.send(Background::PullFinished(result));
         });
         match thread {
-            Some(thread) => self.pull = Some(ModelPull { cancel, thread }),
+            Some(thread) => self.pull = Some(Worker { cancel, thread }),
             None => {
                 self.model.state.engine = EngineStatus::InstallFailed {
                     message: t(self.model.settings.language, Msg::InstallThreadFailed).into(),
                 };
             }
+        }
+    }
+
+    /// Starts `cargo install liteparse …` on a worker thread.
+    ///
+    /// Only the user's click gets here (the dialog of the first launch or the banner button), so
+    /// it also settles the question: it is never asked again.
+    fn install_liteparse(&mut self) {
+        self.mark_install_asked();
+        if self.liteparse_install.is_some() {
+            return;
+        }
+        // A check that is still running would report a state the installation is about to change.
+        self.engine_check += 1;
+        self.model.state.engine = EngineStatus::InstallingLiteParse {
+            last_line: String::new(),
+        };
+        let cancel = CancelToken::new();
+        let token = cancel.clone();
+        let places = self.places.clone();
+        let mailbox = self.mailbox.clone();
+        let thread = spawn("liteparse-install", move || {
+            let result = install_liteparse(&places, &token, |line| {
+                mailbox.send(Background::InstallProgress(line.to_owned()));
+            });
+            mailbox.send(Background::InstallFinished(result));
+        });
+        match thread {
+            Some(thread) => self.liteparse_install = Some(Worker { cancel, thread }),
+            None => {
+                self.model.state.engine = EngineStatus::LiteParseInstallFailed {
+                    message: t(self.model.settings.language, Msg::LiteParseThreadFailed).into(),
+                };
+            }
+        }
+    }
+
+    /// Remembers, on disk too, that the user was asked about installing LiteParse.
+    fn mark_install_asked(&mut self) {
+        if !self.model.settings.liteparse_install_asked {
+            self.model.settings.liteparse_install_asked = true;
+            self.save_settings();
+        }
+    }
+
+    /// Stops the running LiteParse installation, if any; its thread then reports the end.
+    fn cancel_liteparse_install(&self) {
+        if let Some(install) = &self.liteparse_install {
+            install.cancel.cancel();
         }
     }
 
@@ -462,8 +575,8 @@ impl OcriaApp {
         self.save_settings();
         self.queue.set_parallelism(self.model.settings.parallelism);
         let lit_path_changed = self.model.settings.lit_path != self.checked_lit_path;
-        // While the model downloads, the download decides what happens next.
-        if lit_path_changed && self.pull.is_none() {
+        // While the model downloads or LiteParse installs, that work decides what happens next.
+        if lit_path_changed && self.pull.is_none() && self.liteparse_install.is_none() {
             self.check_engine();
         }
     }
@@ -645,11 +758,15 @@ mod tests {
             UiAction::OpenSettings,
             UiAction::OpenHelp,
             UiAction::SettingsChanged,
+            UiAction::InstallLiteParse,
+            UiAction::SkipLiteParseInstall,
+            UiAction::CancelLiteParseInstall,
         ] {
             app.dispatch(action);
         }
 
         assert_eq!(app.model.settings, before);
+        assert!(app.liteparse_install.is_none());
         assert!(!app.dialog_open);
         assert!(!app.model.settings_open && !app.model.help_open);
         assert_eq!(app.model.state.jobs, vec![finished_row()]);
@@ -862,6 +979,224 @@ mod tests {
 
         assert!(!app.model.state.can_convert());
         assert_eq!(app.lit_program.get(), Some(program));
+        app.shutdown();
+    }
+
+    /// An app that looks for programs in `places` only, whose own engine check can no longer
+    /// answer, and whose settings file is in the returned folder.
+    fn app_in(places: SearchPlaces) -> (OcriaApp, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings = Settings {
+            demo_tour_seen: true,
+            ..Settings::default()
+        };
+        let settings_path = Some(dir.path().join("settings.toml"));
+        let mut app =
+            OcriaApp::with_places(egui::Context::default(), settings, settings_path, places);
+        app.engine_check = 10;
+        app.model.state.engine = EngineStatus::LitMissing;
+        (app, dir)
+    }
+
+    fn saved_settings(dir: &tempfile::TempDir) -> Settings {
+        Settings::load_from(&dir.path().join("settings.toml"))
+    }
+
+    /// Takes in what the background threads report until `done` holds.
+    fn receive_until(app: &mut OcriaApp, done: impl Fn(&OcriaApp) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            app.receive();
+            if done(app) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out; {:?}",
+                app.model.state.engine
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn not_now_is_remembered_and_installs_nothing() {
+        let (mut app, dir) = app_in(SearchPlaces::default());
+        assert!(!saved_settings(&dir).liteparse_install_asked);
+
+        app.dispatch(UiAction::SkipLiteParseInstall);
+
+        assert!(app.model.settings.liteparse_install_asked);
+        assert!(saved_settings(&dir).liteparse_install_asked);
+        assert!(app.liteparse_install.is_none());
+        assert_eq!(app.model.state.engine, EngineStatus::LitMissing);
+        assert_eq!(app.engine_check, 10);
+    }
+
+    #[test]
+    fn validating_remembers_the_answer_and_starts_the_install() {
+        let (mut app, dir) = app_in(SearchPlaces::default());
+
+        app.dispatch(UiAction::InstallLiteParse);
+
+        assert!(app.model.settings.liteparse_install_asked);
+        assert!(saved_settings(&dir).liteparse_install_asked);
+        assert!(app.liteparse_install.is_some());
+        // The state changes at once; a check that was running would report an outdated state.
+        assert_eq!(
+            app.model.state.engine,
+            EngineStatus::InstallingLiteParse {
+                last_line: String::new()
+            }
+        );
+        assert_eq!(app.engine_check, 11);
+        app.shutdown();
+    }
+
+    #[test]
+    fn without_cargo_the_install_ends_in_its_own_state() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+
+        app.dispatch(UiAction::InstallLiteParse);
+        receive_until(&mut app, |app| {
+            !matches!(
+                app.model.state.engine,
+                EngineStatus::InstallingLiteParse { .. }
+            )
+        });
+
+        assert_eq!(app.model.state.engine, EngineStatus::CargoMissing);
+        assert!(app.liteparse_install.is_none());
+        app.shutdown();
+    }
+
+    #[test]
+    fn a_running_install_is_not_started_twice() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+
+        app.dispatch(UiAction::InstallLiteParse);
+        app.dispatch(UiAction::InstallLiteParse);
+
+        assert_eq!(app.engine_check, 11);
+        app.shutdown();
+    }
+
+    #[test]
+    fn the_answer_of_an_engine_check_that_ran_during_the_install_is_dropped() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+        app.dispatch(UiAction::InstallLiteParse);
+        app.mailbox.send(Background::EngineChecked {
+            check: 10,
+            lit: lit_found(),
+            model: model_installed(),
+        });
+
+        app.receive();
+
+        assert!(!app.model.state.can_convert());
+        assert_eq!(app.lit_program.get(), None);
+        app.shutdown();
+    }
+
+    fn installing() -> EngineStatus {
+        EngineStatus::InstallingLiteParse {
+            last_line: String::new(),
+        }
+    }
+
+    #[test]
+    fn the_last_cargo_line_is_the_progress_line() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+        app.model.state.engine = installing();
+
+        for line in [
+            "   Compiling serde v1.0.0",
+            "",
+            "  Compiling liteparse v2.26.0  ",
+        ] {
+            app.mailbox.send(Background::InstallProgress(line.into()));
+        }
+        app.receive();
+
+        // Cargo indents its status words; a blank line says nothing.
+        assert_eq!(
+            app.model.state.engine,
+            EngineStatus::InstallingLiteParse {
+                last_line: "Compiling liteparse v2.26.0".into()
+            }
+        );
+    }
+
+    #[test]
+    fn a_late_progress_line_does_not_change_another_state() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+
+        app.mailbox
+            .send(Background::InstallProgress("Compiling x".into()));
+        app.receive();
+
+        assert_eq!(app.model.state.engine, EngineStatus::LitMissing);
+    }
+
+    #[test]
+    fn a_finished_install_checks_the_engine_again() {
+        for result in [Ok(()), Err(InstallError::Cancelled)] {
+            let (mut app, _dir) = app_in(SearchPlaces::default());
+            app.model.state.engine = installing();
+            app.mailbox
+                .send(Background::InstallFinished(result.clone()));
+
+            app.receive();
+
+            assert_eq!(app.engine_check, 11, "{result:?}");
+            assert_eq!(app.model.state.engine, EngineStatus::Checking, "{result:?}");
+            app.shutdown();
+        }
+    }
+
+    #[test]
+    fn a_failed_install_keeps_what_cargo_said() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+        app.model.state.engine = installing();
+        app.mailbox
+            .send(Background::InstallFinished(Err(InstallError::Failed {
+                message: "error: failed to compile".into(),
+            })));
+
+        app.receive();
+
+        assert_eq!(
+            app.model.state.engine,
+            EngineStatus::LiteParseInstallFailed {
+                message: "error: failed to compile".into()
+            }
+        );
+    }
+
+    #[test]
+    fn cancelling_without_an_install_changes_nothing() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+
+        app.dispatch(UiAction::CancelLiteParseInstall);
+
+        assert_eq!(app.model.state.engine, EngineStatus::LitMissing);
+        assert_eq!(app.engine_check, 10);
+    }
+
+    #[test]
+    fn a_new_lit_path_does_not_interrupt_the_install() {
+        let (mut app, _dir) = app_in(SearchPlaces::default());
+        app.dispatch(UiAction::InstallLiteParse);
+        app.model.settings.lit_path = Some(PathBuf::from("/opt/lit"));
+
+        app.dispatch(UiAction::SettingsChanged);
+
+        // The installation decides what happens next, as the model download does.
+        assert_eq!(app.engine_check, 11);
+        assert!(matches!(
+            app.model.state.engine,
+            EngineStatus::InstallingLiteParse { .. } | EngineStatus::CargoMissing
+        ));
         app.shutdown();
     }
 }
