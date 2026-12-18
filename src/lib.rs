@@ -7,6 +7,7 @@ pub mod format;
 pub mod i18n;
 pub mod intake;
 pub mod output_path;
+pub mod queue;
 pub mod settings;
 pub mod tour;
 
