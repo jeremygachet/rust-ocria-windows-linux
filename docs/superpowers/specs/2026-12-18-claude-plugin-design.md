@@ -17,4 +17,5 @@
 - A Node script wraps `lit`, because tests with LiteParse 2.26.0 showed that it overwrites existing outputs and, in Markdown, drops titles that look alike from page to page. The script passes `--keep-headers-footers`, so real running headers are kept too: repeated text is better than lost text.
 - LiteParse comes from npm: prebuilt, including Windows on ARM. Since plugin version 0.2.0 it is a locked dependency that Claude Code installs with the plugin; a `lit` already on the computer is the fallback.
 - The model is not bundled: its licence is separate. `lit.mjs` downloads it and stays out of `allowed-tools`, so that Claude Code can ask for permission.
+- Since 0.3.0 Tesseract is the default unless the model is installed, because the licence of the model excludes most companies. `OCRIA_ENGINE` lets an administrator impose the engine.
 - Exit code 3 means "not installed"; the skill then asks the user before installing.

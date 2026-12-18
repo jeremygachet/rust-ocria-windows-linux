@@ -9,6 +9,18 @@ const PACKAGE_SCRIPT = "node_modules/@llamaindex/liteparse/dist/cli.js";
 // LLVM also has a `lit`. The first text is printed by the Rust build, the second by the npm one.
 const LITEPARSE_HELP = /OSS document parsing tool|Fast, lightweight PDF and document parsing/;
 
+export const ENGINES = ["ocria-nano", "tesseract"];
+
+/** The engine that an administrator imposes with OCRIA_ENGINE, or `undefined`. */
+export function imposedEngine() {
+  const engine = process.env.OCRIA_ENGINE?.trim();
+  if (engine && !ENGINES.includes(engine)) {
+    console.error(`OCRIA_ENGINE must be ${ENGINES.join(" or ")}, not "${engine}"`);
+    process.exit(2);
+  }
+  return engine || undefined;
+}
+
 /** Runs `lit` without a shell, so that paths with spaces, accents or quotes arrive unchanged. */
 export function run(lit, args, options = {}) {
   return spawnSync(lit[0], [...lit.slice(1), ...args], {
