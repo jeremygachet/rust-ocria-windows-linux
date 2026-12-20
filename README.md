@@ -64,6 +64,47 @@ The app needs three things on your computer: the app itself, `lit` from LitePars
 
 If something is still missing when you start the app, a banner names it, with an **Install LiteParse** button when `lit` is missing and an **Install the OCRia-nano model** button when the model is. The app accepts no files until the check passes. If you click **Install LiteParse** without Rust on the computer, the banner reads "Rust is required to install LiteParse": install Rust, then click **Retry**. The [user guide](docs/user-guide.en.md) walks through each step with the exact messages. To build on Ubuntu you need a few system libraries, listed in the [technical guide](docs/technical.en.md).
 
+## How do I build OCRia-nano Desktop from source on Linux?
+
+These steps are for Ubuntu 22.04 and later. Other distributions need the same packages under their own names.
+
+1. Install the build tools and the system libraries that egui needs for keyboard and X11 support:
+
+   ```bash
+   sudo apt-get update
+   sudo apt-get install -y build-essential cmake git curl pkg-config \
+     libxkbcommon-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
+   ```
+
+   `cmake` is only needed if you let the app (or you) install LiteParse with `cargo install`.
+
+2. Install Rust 1.95 or later with [rustup](https://rustup.rs), then load it into your shell:
+
+   ```bash
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+   . "$HOME/.cargo/env"
+   rustc --version   # must print 1.95 or later
+   ```
+
+3. Get the sources and build the release binary:
+
+   ```bash
+   git clone https://github.com/jeremygachet/rust-ocria-windows-linux.git
+   cd rust-ocria-windows-linux
+   cargo build --release
+   ```
+
+4. Start it, or install it into `~/.cargo/bin`:
+
+   ```bash
+   ./target/release/ocria-nano-desktop
+   cargo install --path .
+   ```
+
+5. Install LiteParse and the model, once, as described in [How do I install OCRia-nano Desktop?](#how-do-i-install-ocria-nano-desktop): click the buttons in the app, or run `cargo install liteparse --version =2.26.0 --locked` and `lit models pull ocria-nano` in a terminal.
+
+To run the tests, use `cargo t` (an alias for `cargo test --all-features`). The [technical guide](docs/technical.en.md) covers the Windows build, the tests and the CI.
+
 ## How do I install the Claude Code plugin?
 
 The plugin lets Claude convert your PDFs when you ask in your own words. It works without the desktop app and without Rust.
